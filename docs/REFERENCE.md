@@ -20,7 +20,7 @@ meeting-platform inventory.
 | `sql/01_create_meet_tables.sql` | `meet.Meeting` and `meet.Document` (re-runnable) |
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk and eSCRIBE; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
-| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log` |
+| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment` |
 | `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); no API calls |
 | `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> analyze -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
 | `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` filled by render.py) |
@@ -35,7 +35,8 @@ meeting-platform inventory.
 | Table | Grain | Notes |
 |---|---|---|
 | `meet.Meeting` | one meeting | unique on (LocalityCode, Platform, SourceId). `BodyGroup` Governing / Electoral / Planning / School / Other from name rules in `collect.py`. `Cancelled` when the title says so. FirstSeen / LastSeen per run. |
-| `meet.Document` | one file of a meeting | DocType Agenda / Minutes / Packet / Other; unique on (MeetingId, DocType, Url). Text columns filled in phase 2, Summary / Flags / AnalyzedOn in phase 3. |
+| `meet.Document` | one file of a meeting | DocType Agenda / Minutes / Packet / Other; unique on (MeetingId, DocType, Url). Text columns filled in phase 2, Summary / Flags / AnalyzedOn in phase 3; AppointmentsOn in phase 5. |
+| `meet.Appointment` | one board-seat action stated in a file | Board, Action (Vacancy / TermEnding / Pending / Appointed / Reappointed / Resigned), PersonName, District, TermEnd (as written), Detail; from `analyze.py --appointments`. |
 
 ## Sources (phase 1)
 
@@ -82,6 +83,19 @@ meeting-platform inventory.
   some bodies post the same agenda twice (dedupe on the page, phase 4); King George HTML page 365 extracted as
   site navigation (empty summary).
 - `ANTHROPIC_API_KEY` from the environment, as in VA Pulse.
+
+## Appointments (phase 5)
+
+- `analyze.py --appointments` reads every file flagged "appointments" whose `AppointmentsOn` is NULL (no date limit) and
+  asks Haiku for one row per board-seat action the text states. Staff hiring, a board electing its own officers and
+  elected offices are excluded; a closed session on appointments to a named board counts as Pending. Long files: the
+  first 4,000 chars plus windows around appointment words, up to 40,000. `--redo` replaces a file's rows.
+- First run 2026-12-11: 71 files, $0.05; 220 rows from 50 files in 30 localities (21 files had none). Pending 83,
+  Reappointed 44, Vacancy 39, TermEnding 30, Appointed 17, Resigned 7. Most rows: EDA 21, Planning Commission 21, BZA 13,
+  Board of Equalization 12.
+- Rough edges: the same seat appears once per file (agenda and minutes, or an agenda posted twice); a few ex officio
+  staff seats slip in (County Administrator to the DSS board, a Fire Division Chief to LEPC). Not in the daily run yet.
+- For the Recruiter's "Board openings" list (step 2, not built).
 
 ## Page (phase 4)
 

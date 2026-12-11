@@ -8,8 +8,16 @@ Center "agendas" are whole packets, and the agenda itself is at the front. One A
     python pipeline\\analyze.py --locality 199 --dry-run   # call the API, print, write nothing
     python pipeline\\analyze.py --locality 199             # one locality
     python pipeline\\analyze.py                            # everything not yet analyzed
+
+--appointments (phase 5): for files flagged "appointments" and not yet done (AppointmentsOn NULL), one more call that
+lists each board-seat action the file states (vacancy, term ending, pending, appointed, reappointed, resigned) into
+meet.Appointment. Appointments often sit deep in a packet, so it sends the first 4,000 chars plus windows around
+appointment words (up to APPT_CHARS). No date limit; --redo replaces a file's rows.
+
+    python pipeline\\analyze.py --appointments --dry-run   # print what it finds, write nothing
+    python pipeline\\analyze.py --appointments
 """
-import argparse, json, os, sys
+import argparse, json, os, re, sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -54,6 +62,148 @@ SCHEMA = {
     "required": ["summary", "flags"],
     "additionalProperties": False,
 }
+
+
+APPT_CHARS = 40_000
+ACTIONS = ["Vacancy", "TermEnding", "Pending", "Appointed", "Reappointed", "Resigned"]
+APPT_WORDS = re.compile(r"appoint|vacanc|term(s)? (expir|end)|resign|unexpired term|serve (a|the) term", re.I)
+
+APPT_SYSTEM = """You read Virginia local-government meeting documents and list appointments to citizen boards.
+
+List one row per board seat action the text states, for boards, commissions, authorities and committees whose
+members are appointed (Planning Commission, EDA, Board of Zoning Appeals, Social Services Board, library board,
+CSB, Wetlands Board, advisory committees, regional authorities and the like). Actions:
+- Vacancy: a seat is open or applicants are sought
+- TermEnding: a member's term is ending or expiring and no outcome is stated
+- Pending: an appointment or reappointment is on the agenda but the outcome is not stated
+- Appointed: a new person was appointed (minutes, or a consent item naming the person)
+- Reappointed: a sitting member was reappointed
+- Resigned: a member resigned or was removed
+
+Do not list: staff hiring or employee positions (county attorney, administrator, clerk, department heads), a board
+electing its own chair or officers, elected offices, committee assignments of the governing body's own members,
+or closed-session personnel matters that name no board. A closed session (or any item) on appointments to a named
+board IS listed: Pending, person "". One row per seat: when a single item fills three seats
+and names three people, give three rows.
+Board: the board's proper name. person: the name exactly as written, or "" when none. district: magisterial
+district, ward or seat type when stated, else "". term_end: as written, else "". detail: under 150 characters, plain
+facts from the text. If there is nothing to list, return an empty list."""
+
+APPT_SCHEMA = {
+    "type": "object",
+    "properties": {"appointments": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"board": {"type": "string"}, "action": {"type": "string", "enum": ACTIONS},
+                       "person": {"type": "string"}, "district": {"type": "string"},
+                       "term_end": {"type": "string"}, "detail": {"type": "string"}},
+        "required": ["board", "action", "person", "district", "term_end", "detail"],
+        "additionalProperties": False}}},
+    "required": ["appointments"],
+    "additionalProperties": False,
+}
+
+
+def appt_text(text):
+    """The first 4,000 chars plus 1,500-char windows around appointment words, merged, up to APPT_CHARS."""
+    if len(text) <= APPT_CHARS:
+        return text
+    spans = [(0, 4000)]
+    for m in APPT_WORDS.finditer(text):
+        a, b = max(0, m.start() - 500), min(len(text), m.start() + 1000)
+        if a <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], max(spans[-1][1], b))
+        else:
+            spans.append((a, b))
+    out, n = [], 0
+    for a, b in spans:
+        if n + (b - a) > APPT_CHARS:
+            b = a + APPT_CHARS - n
+        out.append(text[a:b])
+        n += b - a
+        if n >= APPT_CHARS:
+            break
+    return "\n[...]\n".join(out)
+
+
+def appt_todo(codes, limit, redo):
+    q = """SELECT d.DocumentId, d.DocType, d.DocText, m.LocalityCode, s.LocalityName, m.Body, m.MeetingDate, m.Title
+           FROM meet.Document d
+           JOIN meet.Meeting m ON m.MeetingId = d.MeetingId
+           JOIN boards.SourceInventory s ON s.LocalityCode = m.LocalityCode
+           WHERE d.Flags LIKE '%appointments%' AND d.DocText IS NOT NULL
+             AND (d.AppointmentsOn IS NULL OR ? = 1)
+           ORDER BY m.LocalityCode, m.MeetingDate DESC"""
+    with collect.cn() as c:
+        rows = c.cursor().execute(q, 1 if redo else 0).fetchall()
+    by = defaultdict(list)
+    for r in rows:
+        if (not codes or r.LocalityCode in codes) and (not limit or len(by[r.LocalityCode]) < limit):
+            by[r.LocalityCode].append(r)
+    return [r for v in by.values() for r in v]
+
+
+def extract_appts(client, r):
+    """(DocumentId, rows, usage) for one document; rows None on failure."""
+    user = (f"Locality: {r.LocalityName}\nBody: {r.Body}\nMeeting date: {r.MeetingDate}\nDocument: {r.DocType}\n\n"
+            f"<document>\n{appt_text(r.DocText)}\n</document>")
+    try:
+        resp = client.messages.create(
+            model=MODEL, max_tokens=4096, system=APPT_SYSTEM,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": APPT_SCHEMA}},
+            messages=[{"role": "user", "content": user}])
+    except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+        print(f"  doc {r.DocumentId}: {type(e).__name__}: {str(e)[:100]}", flush=True)
+        return r.DocumentId, None, None
+    if resp.stop_reason != "end_turn":
+        print(f"  doc {r.DocumentId}: stop_reason {resp.stop_reason}", flush=True)
+        return r.DocumentId, None, resp.usage
+    try:
+        out = json.loads(next(b.text for b in resp.content if b.type == "text"))["appointments"]
+    except (StopIteration, json.JSONDecodeError, KeyError):
+        print(f"  doc {r.DocumentId}: unreadable reply", flush=True)
+        return r.DocumentId, None, resp.usage
+    clean = lambda v, n: (" ".join(str(v).split())[:n] or None)
+    rows = [dict(board=clean(a["board"], 200), action=a["action"], person=clean(a["person"], 150),
+                 district=clean(a["district"], 100), term_end=clean(a["term_end"], 40), detail=clean(a["detail"], 400))
+            for a in out if a.get("action") in ACTIONS and clean(a.get("board", ""), 200)]
+    return r.DocumentId, rows, resp.usage
+
+
+def run_appointments(a):
+    rows = appt_todo(set(a.locality), a.limit, a.redo)
+    print(f"{len(rows)} flagged files to read for appointments with {MODEL}", flush=True)
+    if not rows:
+        return
+    client = anthropic.Anthropic()
+    with ThreadPoolExecutor(WORKERS) as ex:
+        results = list(ex.map(lambda r: extract_appts(client, r), rows))
+    in_tok = sum(u.input_tokens for *_, u in results if u)
+    out_tok = sum(u.output_tokens for *_, u in results if u)
+    ok = [(d, x) for d, x, _ in results if x is not None]
+    meta = {r.DocumentId: r for r in rows}
+    for d, x in ok:
+        r = meta[d]
+        print(f"\n[{r.LocalityCode}] {r.MeetingDate} {r.Body} - {r.DocType} (doc {d}): {len(x)} rows")
+        for t in x:
+            print(f"  {t['action']:<11} {t['board']} | {t['person'] or '-'} | {t['district'] or '-'} | "
+                  f"{t['term_end'] or '-'} | {t['detail'] or ''}")
+    if not a.dry_run:
+        with collect.cn() as c:
+            cur = c.cursor()
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            for d, x in ok:
+                cur.execute("DELETE meet.Appointment WHERE DocumentId = ?", d)
+                for t in x:
+                    cur.execute("""INSERT meet.Appointment (DocumentId, LocalityCode, Board, Action, PersonName, District,
+                                   TermEnd, Detail, ExtractedOn) VALUES (?,?,?,?,?,?,?,?,?)""",
+                                d, meta[d].LocalityCode, t["board"], t["action"], t["person"], t["district"],
+                                t["term_end"], t["detail"], now)
+                cur.execute("UPDATE meet.Document SET AppointmentsOn = ? WHERE DocumentId = ?", now, d)
+            c.commit()
+    cost = log_usage(len(rows), len(ok), in_tok, out_tok, "analyze --appointments")
+    n = sum(len(x) for _, x in ok)
+    print(f"\n{len(ok)} of {len(rows)} read, {n} appointment rows{' (dry run, nothing written)' if a.dry_run else ''}; "
+          f"tokens in {in_tok:,} / out {out_tok:,}; est ${cost:.4f}")
 
 
 def todo(days_back, codes, limit, redo):
@@ -104,12 +254,12 @@ def analyze(client, r):
     return r.DocumentId, out["summary"].strip()[:2000], ",".join(flags), resp.usage
 
 
-def log_usage(n_docs, n_ok, in_tok, out_tok):
+def log_usage(n_docs, n_ok, in_tok, out_tok, script="analyze"):
     p_in, p_out = PRICING.get(MODEL, (0, 0))
     cost = in_tok / 1e6 * p_in + out_tok / 1e6 * p_out
     os.makedirs(os.path.dirname(USAGE_LOG), exist_ok=True)
     with open(USAGE_LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": datetime.now().isoformat(timespec="seconds"), "script": "analyze", "model": MODEL,
+        f.write(json.dumps({"ts": datetime.now().isoformat(timespec="seconds"), "script": script, "model": MODEL,
                             "docs": n_docs, "ok": n_ok, "input_tokens": in_tok, "output_tokens": out_tok,
                             "est_cost_usd": round(cost, 4)}) + "\n")
     return cost
@@ -122,7 +272,10 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="at most N files per locality (testing)")
     ap.add_argument("--redo", action="store_true", help="analyze again files that already have a summary")
     ap.add_argument("--dry-run", action="store_true", help="call the API and print; write nothing to the database")
+    ap.add_argument("--appointments", action="store_true", help="list board appointments from flagged files (phase 5)")
     a = ap.parse_args()
+    if a.appointments:
+        return run_appointments(a)
 
     rows = todo(a.days_back, set(a.locality), a.limit, a.redo)
     print(f"{len(rows)} files to analyze with {MODEL}", flush=True)

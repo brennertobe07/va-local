@@ -60,3 +60,28 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Meeting_Date')
     CREATE INDEX IX_Meeting_Date ON meet.Meeting (MeetingDate, LocalityCode);
 GO
+
+-- phase 5 (2026-12-11): board appointments pulled from files flagged "appointments" (analyze.py --appointments).
+-- One row per board seat action the file states. Feeds the Recruiter's "Board openings" list (step 2).
+IF COL_LENGTH('meet.Document', 'AppointmentsOn') IS NULL
+    ALTER TABLE meet.Document ADD AppointmentsOn DATETIME2(0) NULL;   -- extraction done (even when it found no rows)
+GO
+
+IF OBJECT_ID('meet.Appointment') IS NULL
+CREATE TABLE meet.Appointment (
+    AppointmentId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    DocumentId    INT            NOT NULL REFERENCES meet.Document (DocumentId),
+    LocalityCode  VARCHAR(3)     NOT NULL,
+    Board         NVARCHAR(200)  NOT NULL,              -- board / commission / authority the seat is on
+    Action        VARCHAR(20)    NOT NULL,              -- Vacancy / TermEnding / Pending / Appointed / Reappointed / Resigned
+    PersonName    NVARCHAR(150)  NULL,                  -- as written; NULL when the file names no one
+    District      NVARCHAR(100)  NULL,                  -- magisterial district / ward / seat type, when stated
+    TermEnd       NVARCHAR(40)   NULL,                  -- as written (e.g. "12/31/2030", "June 2027")
+    Detail        NVARCHAR(400)  NULL,                  -- short plain note from the text
+    ExtractedOn   DATETIME2(0)   NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Appointment_Locality')
+    CREATE INDEX IX_Appointment_Locality ON meet.Appointment (LocalityCode, Action);
+GO
