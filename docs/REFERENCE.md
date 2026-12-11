@@ -22,6 +22,7 @@ meeting-platform inventory.
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log` |
 | `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); no API calls |
+| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> analyze -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
 | `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` filled by render.py) |
 | `index.html` | Rendered page at the repo root, served by GitHub Pages |
 | `CNAME` | `local.vadems.org` |
@@ -78,7 +79,8 @@ meeting-platform inventory.
   Electoral + Planning + School; Other hidden), locality, text search.
 - Elections rail: Electoral board meetings plus items flagged `elections` from the four main groups (not Other: those
   are mostly boards electing officers). 8 nearest to today; 3 on phones.
-- Built locally 2026-12-10: 420 meetings, 265 with summaries, ~310 KB. Not published yet.
+- Published 2026-12-11 to GitHub Pages (local.vadems.org once the Cloudflare CNAME exists). First daily run by hand:
+  1.5 min, 262 meetings re-read, 0 locality errors, 394 meetings on the page.
 
 ## Workflow
 
@@ -89,5 +91,6 @@ python pipeline\collect.py --locality 199 109   # subset
 python pipeline\collect.py --offline --commit   # write what today's run saved
 python pipeline\fetch_docs.py                   # new agenda/minutes files -> text
 python pipeline\analyze.py                      # new text -> summary + flags (~1 API call per file)
-python pipeline\render.py                       # -> index.html
+python pipeline\render.py                       # -> index.html (--min-meetings N guard)
+run_daily.bat                                   # all of the above + push (call by full path; CRLF line endings)
 ```

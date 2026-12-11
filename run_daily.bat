@@ -1,0 +1,41 @@
+@echo off
+REM VA Local daily run: collect -> fetch_docs -> analyze -> render -> push index.html to GitHub Pages.
+REM Scheduled task "VA Local Daily" (6:45 AM). Log: logs\run_YYYY-MM-DD.log (gitignored).
+REM Publishes only if collect and render succeed and index.html changed.
+setlocal
+cd /d C:\repos\intel\va-local
+set PYTHONIOENCODING=utf-8
+set PY="C:\Users\brenner_tobe\AppData\Local\Programs\Python\Python312\python.exe"
+if not exist logs mkdir logs
+for /f %%d in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd"') do set TODAY=%%d
+set LOG=logs\run_%TODAY%.log
+
+echo ===== %DATE% %TIME% start >> %LOG%
+
+echo --- collect >> %LOG%
+%PY% pipeline\collect.py --commit --days-back 14 --days-ahead 60 >> %LOG% 2>&1
+if errorlevel 1 (echo collect FAILED - not publishing >> %LOG% & exit /b 1)
+
+echo --- fetch_docs >> %LOG%
+%PY% pipeline\fetch_docs.py >> %LOG% 2>&1
+if errorlevel 1 echo fetch_docs failed - continuing with what is there >> %LOG%
+
+echo --- analyze >> %LOG%
+%PY% pipeline\analyze.py >> %LOG% 2>&1
+if errorlevel 1 echo analyze failed - continuing with what is there >> %LOG%
+
+echo --- render >> %LOG%
+%PY% pipeline\render.py --min-meetings 200 >> %LOG% 2>&1
+if errorlevel 1 (echo render stopped - not publishing >> %LOG% & exit /b 1)
+
+echo --- publish >> %LOG%
+git diff --quiet -- index.html
+if not errorlevel 1 (echo index.html unchanged - nothing to push >> %LOG% & goto done)
+git add index.html >> %LOG% 2>&1
+git commit -m "Daily update %TODAY%" >> %LOG% 2>&1
+git push origin main >> %LOG% 2>&1
+if errorlevel 1 (echo push FAILED >> %LOG% & exit /b 1)
+
+:done
+echo ===== %DATE% %TIME% done >> %LOG%
+exit /b 0

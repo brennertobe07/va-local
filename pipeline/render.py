@@ -85,9 +85,14 @@ def main():
     ap.add_argument("--days-back", type=int, default=30)
     ap.add_argument("--days-ahead", type=int, default=60)
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--min-meetings", type=int, default=0,
+                    help="write nothing and exit 2 if fewer meetings than this (daily run guard)")
     a = ap.parse_args()
     rows, n_loc = load(a.days_back, a.days_ahead)
     items = build(rows)
+    if len(items) < a.min_meetings:
+        print(f"NOT rendering: only {len(items)} meetings (minimum {a.min_meetings}); keeping the current page")
+        sys.exit(2)
     today = date.today()
     meta = {"today": today.isoformat(), "built": datetime.now().strftime("%b %d, %Y %I:%M %p").replace(" 0", " "),
             "localities": n_loc, "meetings": len(items)}
