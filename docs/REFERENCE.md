@@ -20,6 +20,7 @@ meeting-platform inventory.
 | `sql/01_create_meet_tables.sql` | `meet.Meeting` and `meet.Document` (re-runnable) |
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center and CivicClerk; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
+| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log` |
 | `data/docs/<code>/<DocumentId>.pdf/.html` | Downloaded files (gitignored) |
 | `data/raw/<date>/<code>/` | Saved responses (gitignored); `--offline` re-parses them |
 | `logs/` | Run logs (gitignored) |
@@ -29,7 +30,7 @@ meeting-platform inventory.
 | Table | Grain | Notes |
 |---|---|---|
 | `meet.Meeting` | one meeting | unique on (LocalityCode, Platform, SourceId). `BodyGroup` Governing / Electoral / Planning / School / Other from name rules in `collect.py`. `Cancelled` when the title says so. FirstSeen / LastSeen per run. |
-| `meet.Document` | one file of a meeting | DocType Agenda / Minutes / Packet / Other; unique on (MeetingId, DocType, Url). Text columns (phase 2) and Summary / Flags (phase 3) empty until then. |
+| `meet.Document` | one file of a meeting | DocType Agenda / Minutes / Packet / Other; unique on (MeetingId, DocType, Url). Text columns filled in phase 2, Summary / Flags / AnalyzedOn in phase 3. |
 
 ## Sources (phase 1)
 
@@ -53,6 +54,20 @@ meeting-platform inventory.
   Halifax 298): the agenda itself is the first few pages. Phase 3 should read only the start of each file.
 - pypdf prints "Ignoring wrong pointing object" for some county PDFs; harmless.
 
+## Summaries (phase 3)
+
+- One API call per file: `claude-haiku-5-5`, effort low, structured JSON output `{summary, flags}`. Input is the first
+  12,000 chars (`HEAD_CHARS`) plus locality, body, date and doc type. Picks FetchStatus OK / HTML / Sparse with
+  `AnalyzedOn` NULL, meetings from 30 days back.
+- `Summary`: 2-3 factual sentences, usually 250-450 chars. `Flags`: comma list in fixed order from elections, budget,
+  landuse, schools, appointments (NULL when none). Empty summary = not a meeting document or no readable text.
+- First run 2026-12-10: 298 files, 846k input / 44k output tokens, ~$0.11. Flag counts: landuse 136, budget 95,
+  appointments 71, elections 24, schools 19, none 79.
+- Known rough edges: "appointments" fires on some staff/personnel items; "elections" on a board electing its chair;
+  some bodies post the same agenda twice (dedupe on the page, phase 4); King George HTML page 365 extracted as
+  site navigation (empty summary).
+- `ANTHROPIC_API_KEY` from the environment, as in VA Pulse.
+
 ## Workflow
 
 ```
@@ -61,4 +76,5 @@ python pipeline\collect.py                      # dry run, counts per locality
 python pipeline\collect.py --locality 199 109   # subset
 python pipeline\collect.py --offline --commit   # write what today's run saved
 python pipeline\fetch_docs.py                   # new agenda/minutes files -> text
+python pipeline\analyze.py                      # new text -> summary + flags (~1 API call per file)
 ```
