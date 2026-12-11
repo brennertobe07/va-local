@@ -82,6 +82,17 @@ meeting-platform inventory.
 - Published 2026-12-11 to GitHub Pages (local.vadems.org once the Cloudflare CNAME exists). First daily run by hand:
   1.5 min, 262 meetings re-read, 0 locality errors, 394 meetings on the page.
 
+## Daily run
+
+- Task Scheduler **"VA Local Daily"**, 6:45 AM (after VA Pulse 6:00, 2028 Watch 6:30), runs
+  `C:\repos\intel\va-local\run_daily.bat` as brenner_tobe, only while logged on (like Poll Tracker). 1 h limit;
+  runs late if the VM was off at 6:45.
+- A run takes ~1.5 min when there is nothing new; analyze costs a few cents on days with new files
+  (`logs\usage.log`).
+- Each run commits `index.html` ("Daily update YYYY-MM-DD") and pushes to `main`; only `index.html` is committed by
+  the task. Code changes are committed by hand.
+- Check a run: `logs\run_YYYY-MM-DD.log`, or `Get-ScheduledTaskInfo -TaskName 'VA Local Daily'` (LastTaskResult 0).
+
 ## Workflow
 
 ```

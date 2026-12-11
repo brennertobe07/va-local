@@ -7,7 +7,7 @@ Agreed 2026-12-10. Each phase stops for review.
 | 1 | Repo, `meet` tables, `pipeline/collect.py` with Agenda Center + CivicClerk readers for the ready localities; meeting rows and document links only | none | **done 2026-12-10**: 887 meetings, 1,329 document links, 38 localities |
 | 2 | Download new Agenda and Minutes files (not packets), extract text with pypdf into `meet.Document.DocText` | none | **done 2026-12-10**: 319 recent files → 274 PDF text + 21 HTML agendas; 19 scanned/sparse, 5 not readable, 2 HTTP 500 retried OK |
 | 3 | `analyze.py`: 2–3 line summary per new document, flags (elections, budget, landuse, schools, appointments); cheapest model that does it well; cost logged like VA Pulse | 1 per file | **done 2026-12-10**: 298 files summarized with Claude Haiku 5.5 (first 12k chars each), $0.11 in all; 2 came back empty |
-| 4 | `render.py`: the mockup design on real data → public GitHub Pages; daily task ~6:45 AM after VA Pulse | — | page built locally 2026-12-10 (420 meetings, 265 summaries); publishing + daily task next |
+| 4 | `render.py`: the mockup design on real data → public GitHub Pages; daily task ~6:45 AM after VA Pulse | — | **done 2026-12-11**: public repo brennertobe07/va-local, Pages at local.vadems.org (Cloudflare CNAME by Brenner); task "VA Local Daily" 6:45 AM runs `run_daily.bat` |
 | 5 | More readers: Granicus, Legistar, IQM2, BoardDocs (~20 localities); localities on two platforms; appointments/vacancies → Recruiter | — | — |
 
 Defaults: store every body; the page leads with governing body, electoral board, planning, school board. First run loads

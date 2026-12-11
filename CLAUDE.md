@@ -15,6 +15,9 @@ non-trivial work.
   no logins or forms. Only fetch files that are new.
 - T-SQL on INSTANCE-1 (`Elected_VA`, schema `meet`), Windows auth, no credentials in code. The Anthropic API key comes
   from the environment, as in VA Pulse.
-- Public page (no Cloudflare Access, Brenner 2026-12-10). Meeting records are public; keep it to what the bodies posted.
+- Public page (no Cloudflare Access, Brenner 2026-12-10) at local.vadems.org. **The repo is public**
+  (github.com/brennertobe07/va-local, Pages from `main`): never commit data/, logs/ or anything sensitive. Meeting
+  records are public; keep it to what the bodies posted.
+- Daily task "VA Local Daily" 6:45 AM runs `run_daily.bat` and pushes `index.html`; it commits nothing else.
 - Single-file HTML, no build step. Ask before adding a script or dependency.
 - Step by step: each phase in `docs/PLAN.md` stops for Brenner's review.
