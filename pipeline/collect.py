@@ -104,6 +104,18 @@ class Fetcher:
         open(path, "w", encoding="utf-8").write(r.text)
         return r.text
 
+    def get_raw(self, url):
+        """(status, content-type, bytes) for a file, robots + delay enforced; status 'Robots' when disallowed.
+        Used by fetch_docs.py, which saves the bytes itself."""
+        rp, host = self._rp(url)
+        if not rp.can_fetch(UA, url):
+            self.skipped += 1
+            return "Robots", None, None
+        self._wait(host)
+        r = self.s.get(url, timeout=120)
+        self.requests += 1
+        return r.status_code, r.headers.get("Content-Type", ""), r.content
+
 
 # ---------------------------------------------------------------- Agenda Center (CivicPlus)
 def agenda_center(src, f, lo, hi):

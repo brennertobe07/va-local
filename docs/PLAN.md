@@ -5,7 +5,7 @@ Agreed 2026-12-10. Each phase stops for review.
 | # | Step | API calls | Status |
 |---|---|---|---|
 | 1 | Repo, `meet` tables, `pipeline/collect.py` with Agenda Center + CivicClerk readers for the ready localities; meeting rows and document links only | none | **done 2026-12-10**: 887 meetings, 1,329 document links, 38 localities |
-| 2 | Download new Agenda and Minutes files (not packets), extract text with pypdf into `meet.Document.DocText` | none | — |
+| 2 | Download new Agenda and Minutes files (not packets), extract text with pypdf into `meet.Document.DocText` | none | **done 2026-12-10**: 319 recent files → 274 PDF text + 21 HTML agendas; 19 scanned/sparse, 5 not readable, 2 HTTP 500 retried OK |
 | 3 | `analyze.py`: 2–3 line summary per new document, flags (elections, budget, landuse, schools, appointments); cheapest model that does it well; cost logged like VA Pulse | ~1/day | — |
 | 4 | `render.py`: the mockup design on real data → public GitHub Pages; daily task ~6:45 AM after VA Pulse | — | — |
 | 5 | More readers: Granicus, Legistar, IQM2, BoardDocs (~20 localities); localities on two platforms; appointments/vacancies → Recruiter | — | — |

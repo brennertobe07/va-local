@@ -50,6 +50,13 @@ CREATE TABLE meet.Document (
 );
 GO
 
+-- phase 2 (2026-12-10): outcome of the file download. OK / HTML (Agenda Center HTML agenda) / Sparse (< 150 chars a page: mostly scanned) /
+-- NoText (scanned, no text layer) / NotPDF / Robots /
+-- HTTP <code> / Error. fetch_docs.py retries NULL, HTTP 5xx and Error.
+IF COL_LENGTH('meet.Document', 'FetchStatus') IS NULL
+    ALTER TABLE meet.Document ADD FetchStatus VARCHAR(20) NULL;
+GO
+
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Meeting_Date')
     CREATE INDEX IX_Meeting_Date ON meet.Meeting (MeetingDate, LocalityCode);
 GO
