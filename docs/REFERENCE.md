@@ -18,7 +18,7 @@ meeting-platform inventory.
 | `docs/PLAN.md` | Phases and status |
 | `docs/REFERENCE.md` | This file |
 | `sql/01_create_meet_tables.sql` | `meet.Meeting` and `meet.Document` (re-runnable) |
-| `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center and CivicClerk; dry run by default, `--commit` writes |
+| `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk and eSCRIBE; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log` |
 | `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); no API calls |
@@ -48,6 +48,13 @@ meeting-platform inventory.
   `/v1/Meetings/GetMeetingFileStream(fileId=N,plainText=false)`. Times are local wall-clock with a Z suffix.
   robots.txt allows all (content signal ai-train=no; summarizing is not training). Some agendas are posted "with Actions
   Taken".
+- **eSCRIBE (Gloucester, phase 5, 2026-12-11):** one JSON POST to the public calendar's own data call
+  `<MeetingsUrl>/MeetingsCalendarView.aspx/GetCalendarMeetings` with `{calendarStartDate, calendarEndDate}` returns every
+  meeting in the window with `MeetingDocumentLink` (Type Agenda / AgendaCover / AdditionalDocuments / Video; files at
+  `/FileStream.ashx?DocumentId=N`). Read-only, no login; robots.txt and the 10 s delay apply (`Fetcher.post_json`).
+  Agenda = the PDF, else the HTML agenda page. Minutes sit under AdditionalDocuments, picked by title ("minutes",
+  "MIN 11-10-26"); Word files and the rest are Other. SourceId = meeting GUID. First load: 48 meetings, 88 documents.
+  Loudoun lists eSCRIBE in `MeetingsOther` but has no known eSCRIBE URL (pub-loudoun 404s), so it is not read.
 - Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
   2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
   `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange, York (CivicClerk main) and Bristol, Chesapeake, Falls

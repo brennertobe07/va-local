@@ -1,7 +1,7 @@
 """VA Local, phase 1: collect meetings and their document links from each locality's meeting platform.
 
 Sources come from boards.SourceInventory (elections\\va-boards): MeetingsPlatform = 'AgendaCenter' (CivicPlus, one page per
-locality) or 'CivicClerk' (public JSON API, one events call per locality, paged). Agenda Center localities whose governing
+locality), 'CivicClerk' (public JSON API, one events call per locality, paged) or 'eSCRIBE' (one calendar data call). Agenda Center localities whose governing
 body stopped posting before 2026 (MeetingsGovLatest) are skipped.
 
 Politeness: robots.txt read first for every host and obeyed; at least 10 s between requests to a host (more if
@@ -104,6 +104,25 @@ class Fetcher:
         open(path, "w", encoding="utf-8").write(r.text)
         return r.text
 
+    def post_json(self, url, payload):
+        """JSON POST to a public read-only data call (eSCRIBE's calendar); robots + delay enforced, response saved
+        like get() so --offline works."""
+        path = self._path(url + "?" + json.dumps(payload, sort_keys=True))
+        if self.offline:
+            return json.load(open(path, encoding="utf-8")) if os.path.exists(path) else None
+        rp, host = self._rp(url)
+        if not rp.can_fetch(UA, url):
+            self.skipped += 1
+            return None
+        self._wait(host)
+        r = self.s.post(url, json=payload, timeout=60)
+        self.requests += 1
+        if r.status_code != 200:
+            print(f"  {r.status_code} {url}", flush=True)
+            return None
+        open(path, "w", encoding="utf-8").write(r.text)
+        return r.json()
+
     def get_raw(self, url):
         """(status, content-type, bytes) for a file, robots + delay enforced; status 'Robots' when disallowed.
         Used by fetch_docs.py, which saves the bytes itself."""
@@ -184,7 +203,44 @@ def civicclerk(src, f, lo, hi):
     return out
 
 
-READERS = {"AgendaCenter": agenda_center, "CivicClerk": civicclerk}
+# ---------------------------------------------------------------- eSCRIBE
+def escribe(src, f, lo, hi):
+    """One POST to the public calendar's GetCalendarMeetings (what the calendar page itself calls) returns every meeting
+    in the window with its document links. Agenda: the PDF, else the HTML agenda page. eSCRIBE files minutes and
+    notices under AdditionalDocuments: a title with "minutes" (or "MIN ") -> Minutes, "agenda" -> Agenda when the meeting
+    has none, the rest Other. Word files are Other (fetch_docs reads PDF and HTML only); video and cover pages skipped."""
+    base = src["MeetingsUrl"].rstrip("/")
+    data = f.post_json(base + "/MeetingsCalendarView.aspx/GetCalendarMeetings",
+                       {"calendarStartDate": lo.isoformat(), "calendarEndDate": hi.isoformat()})
+    out = []
+    for e in (data or {}).get("d", []):
+        start = datetime.strptime(e["StartDate"], "%Y/%m/%d %H:%M:%S")
+        if not lo <= start.date() <= hi:
+            continue
+        links = [l for l in e.get("MeetingDocumentLink") or [] if l.get("Url")]
+        agenda = ([l for l in links if l["Type"] == "Agenda" and l["Format"] == ".pdf"]
+                  or [l for l in links if l["Type"] == "Agenda" and l["Format"] == "HTML"])
+        docs = [("Agenda", None, urljoin(base + "/", agenda[0]["Url"]))] if agenda else []
+        for l in links:
+            if l["Type"] != "AdditionalDocuments":
+                continue
+            t, url = " ".join(l["Title"].split()), urljoin(base + "/", l["Url"])
+            if l["Format"] not in (".pdf", "HTML"):
+                kind = "Other"
+            elif re.search(r"minutes|\bMIN\b", t, re.I):
+                kind = "Minutes"
+            elif re.search(r"^.{0,40}agenda$", t, re.I) and not any(k == "Agenda" for k, _, _ in docs):
+                kind = "Agenda"
+            else:
+                kind = "Other"
+            docs.append((kind, t, url))
+        out.append(dict(SourceId=e["ID"], Body=" ".join(e["MeetingType"].split()), MeetingDate=start.date(),
+                        MeetingTime=start.strftime("%H:%M"), Title=" ".join(e["MeetingName"].split()),
+                        SourceUrl=f"{base}/Meeting.aspx?Id={e['ID']}", docs=docs))
+    return out
+
+
+READERS = {"AgendaCenter": agenda_center, "CivicClerk": civicclerk, "eSCRIBE": escribe}
 
 
 def sources(codes):
@@ -192,7 +248,7 @@ def sources(codes):
     AgendaCenter in MeetingsOther, e.g. Louisa's Electoral Board (phase 5)."""
     q = """SELECT LocalityCode, LocalityName, Website, MeetingsPlatform, MeetingsUrl, MeetingsGovLatest, MeetingsOther
            FROM boards.SourceInventory
-           WHERE (MeetingsPlatform IN ('AgendaCenter', 'CivicClerk')
+           WHERE (MeetingsPlatform IN ('AgendaCenter', 'CivicClerk', 'eSCRIBE')
                   AND (MeetingsGovLatest IS NULL OR MeetingsGovLatest >= '2026-01-01'))
               OR (MeetingsOther LIKE '%AgendaCenter%' AND ISNULL(MeetingsPlatform, '') <> 'AgendaCenter'
                   AND Website IS NOT NULL)
