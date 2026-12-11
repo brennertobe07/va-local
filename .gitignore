@@ -1,0 +1,17 @@
+# Runtime data & logs: machine-local, regenerated each run
+/data/
+/logs/
+/output/
+
+# Local editor/agent settings
+/.claude/
+__pycache__/
+
+# Secrets: never commit
+*.env
+.env
+*service-account*.json
+*credentials*.json
+
+*.zip
+*.pdf
