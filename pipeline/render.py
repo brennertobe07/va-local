@@ -1,4 +1,4 @@
-"""VA Local, phase 4: render output\\index.html from meet.Meeting / meet.Document.
+"""VA Local, phase 4: render index.html (repo root, served by GitHub Pages) from meet.Meeting / meet.Document.
 
 Meetings from --days-back days ago (default 30) to --days-ahead days ahead (default 60). One entry per meeting with
 its file links, the summary (minutes preferred over agenda; an agenda whose text repeats another one in the same
@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import collect  # noqa: E402
 
 TEMPLATE = os.path.join(collect.ROOT, "templates", "index.html")
-OUT = os.path.join(collect.ROOT, "output", "index.html")
+OUT = os.path.join(collect.ROOT, "index.html")   # repo root: GitHub Pages serves it
 DOC_ORDER = {"Agenda": 0, "Packet": 1, "Minutes": 2, "Other": 3}
 
 

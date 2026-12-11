@@ -5,7 +5,7 @@ meeting-platform inventory.
 
 ## Where it lives
 
-- Repo: `C:\repos\intel\va-local\` (local git, no remote yet).
+- Repo: `C:\repos\intel\va-local\`, public at github.com/brennertobe07/va-local; Pages serves `index.html` from `main`.
 - Data: `Elected_VA` on INSTANCE-1, schema `meet`.
 - Sources: `Elected_VA.boards.SourceInventory` `Meetings*` columns, filled by
   `C:\repos\elections\va-boards\sql\05_meetings_platform.sql` (inventory of 2026-12-10).
@@ -21,9 +21,10 @@ meeting-platform inventory.
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center and CivicClerk; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log` |
-| `pipeline/render.py` | Phase 4: `output/index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); no API calls |
+| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); no API calls |
 | `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` filled by render.py) |
-| `output/index.html` | Rendered page (gitignored until a Pages repo is chosen) |
+| `index.html` | Rendered page at the repo root, served by GitHub Pages |
+| `CNAME` | `local.vadems.org` |
 | `data/docs/<code>/<DocumentId>.pdf/.html` | Downloaded files (gitignored) |
 | `data/raw/<date>/<code>/` | Saved responses (gitignored); `--offline` re-parses them |
 | `logs/` | Run logs (gitignored) |
@@ -88,5 +89,5 @@ python pipeline\collect.py --locality 199 109   # subset
 python pipeline\collect.py --offline --commit   # write what today's run saved
 python pipeline\fetch_docs.py                   # new agenda/minutes files -> text
 python pipeline\analyze.py                      # new text -> summary + flags (~1 API call per file)
-python pipeline\render.py                       # -> output\index.html
+python pipeline\render.py                       # -> index.html
 ```
