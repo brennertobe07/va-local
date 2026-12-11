@@ -94,7 +94,7 @@ meeting-platform inventory.
   Reappointed 44, Vacancy 39, TermEnding 30, Appointed 17, Resigned 7. Most rows: EDA 21, Planning Commission 21, BZA 13,
   Board of Equalization 12.
 - Rough edges: the same seat appears once per file (agenda and minutes, or an agenda posted twice); a few ex officio
-  staff seats slip in (County Administrator to the DSS board, a Fire Division Chief to LEPC). Not in the daily run yet.
+  staff seats slip in (County Administrator to the DSS board, a Fire Division Chief to LEPC). In the daily run since 2026-12-11 (after analyze; feeds the Recruiter's Board openings on its Sunday build).
 - For the Recruiter's "Board openings" list (step 2, not built).
 
 ## Page (phase 4)
