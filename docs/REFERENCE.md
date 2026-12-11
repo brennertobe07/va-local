@@ -21,6 +21,9 @@ meeting-platform inventory.
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center and CivicClerk; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log` |
+| `pipeline/render.py` | Phase 4: `output/index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); no API calls |
+| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` filled by render.py) |
+| `output/index.html` | Rendered page (gitignored until a Pages repo is chosen) |
 | `data/docs/<code>/<DocumentId>.pdf/.html` | Downloaded files (gitignored) |
 | `data/raw/<date>/<code>/` | Saved responses (gitignored); `--offline` re-parses them |
 | `logs/` | Run logs (gitignored) |
@@ -68,6 +71,14 @@ meeting-platform inventory.
   site navigation (empty summary).
 - `ANTHROPIC_API_KEY` from the environment, as in VA Pulse.
 
+## Page (phase 4)
+
+- Views: Coming up (today on, ascending) / Past 30 days. Filters: topic flag, body group (default Governing +
+  Electoral + Planning + School; Other hidden), locality, text search.
+- Elections rail: Electoral board meetings plus items flagged `elections` from the four main groups (not Other: those
+  are mostly boards electing officers). 8 nearest to today; 3 on phones.
+- Built locally 2026-12-10: 420 meetings, 265 with summaries, ~310 KB. Not published yet.
+
 ## Workflow
 
 ```
@@ -77,4 +88,5 @@ python pipeline\collect.py --locality 199 109   # subset
 python pipeline\collect.py --offline --commit   # write what today's run saved
 python pipeline\fetch_docs.py                   # new agenda/minutes files -> text
 python pipeline\analyze.py                      # new text -> summary + flags (~1 API call per file)
+python pipeline\render.py                       # -> output\index.html
 ```

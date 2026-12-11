@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VA Local</title>
+<style>
+/* Sibling of VA Pulse: the public-notices column of a small-town paper. Paper #fafaf7, ink, Times masthead,
+   Helvetica labels, red for elections. Docket by date, side rail for electoral business. */
+:root{color-scheme:light;--bg:#fafaf7;--card:#fff;--ink:#111;--mute:#666;--rule:#e5e5e5;--link:#0a2540;--red:#b91c1c;--redbg:#fdecea}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Times New Roman",Times,Georgia,serif;overflow-x:clip}
+a{color:var(--link);text-decoration:none}a:hover{color:var(--red);text-decoration:underline}a:visited{color:#4a1d6e}
+.wrap{max-width:1240px;margin:0 auto;padding:18px max(4vw,14px) 56px}
+header{text-align:center;border-bottom:3px double var(--ink);padding-bottom:10px;margin-bottom:12px}
+h1{margin:0;font-weight:900;font-size:clamp(38px,7vw,56px);letter-spacing:-.02em;line-height:1}
+.tag{font:700 13px/1.3 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:6px 0 2px}
+.date{font:600 13px "Helvetica Neue",Helvetica,Arial,sans-serif}
+.note{font:13px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);text-align:center;margin:0 auto 14px;max-width:760px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule);padding:8px 0;margin-bottom:6px;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+.bar .lab{font-size:13px;color:var(--mute);margin:0 2px 0 6px}
+.grp{display:contents}
+button{font:600 14px "Helvetica Neue",Helvetica,Arial,sans-serif;min-height:40px;padding:0 13px;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:20px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+select,input{font:15px "Helvetica Neue",Helvetica,Arial,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:6px}
+input{width:min(220px,100%)}
+.count{font:13px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:6px 0 0}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}aside{order:-1}.w:nth-child(n+4){display:none}aside .about{display:none}}
+.day{display:grid;grid-template-columns:108px minmax(0,1fr);gap:14px;border-bottom:1px solid var(--rule);padding:12px 0}
+.dh{font:900 22px/1.1 "Times New Roman",Times,serif}.dh small{display:block;font:600 13px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin-top:3px}
+.it+.it{margin-top:12px;padding-top:12px;border-top:1px dotted var(--rule)}
+.kick{font:700 13px/1.6 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute)}
+.t{display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;border:1px solid currentColor;font-weight:600;font-size:12px;line-height:18px}
+.t.elections{color:var(--red)}.t.new{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.it h3{margin:2px 0 4px;font-size:19px;line-height:1.2;font-weight:700}
+.it h3 .tm{font:600 13px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin-left:6px}
+.it.cx h3{text-decoration:line-through;color:var(--mute)}
+.docs{font:14px "Helvetica Neue",Helvetica,Arial,sans-serif}.docs a{margin-right:12px}.docs small{color:var(--mute)}
+.sum{margin-top:6px;font-size:16px;line-height:1.45}
+.sum .src{font:600 12px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin-right:4px}
+@media(max-width:600px){.day{grid-template-columns:minmax(0,1fr);gap:6px}.dh small{display:inline;margin-left:8px}}
+aside h2{font:900 22px "Times New Roman",Times,serif;margin:0 0 4px;border-bottom:3px double var(--ink);padding-bottom:4px}
+aside p{font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:6px 0 10px}
+.w{background:var(--redbg);border-left:4px solid var(--red);padding:8px 10px;margin-bottom:8px;font:14px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif}
+.w b{display:block}.w span{display:block;color:#444;margin-top:3px;font-size:13px}
+.about{background:var(--card);border:1px solid var(--rule);padding:10px 12px;font:13px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif;margin-top:18px;color:#333}
+.empty{padding:24px 0;font:15px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>VA Local</h1>
+  <div class="tag">What Virginia's local boards posted: agendas and minutes</div>
+  <div class="date" id="today"></div>
+</header>
+<p class="note" id="note"></p>
+
+<div class="bar" role="group" aria-label="Filters">
+  <span class="grp" id="view"></span>
+  <span class="lab">Topic</span><span class="grp" id="flags"></span>
+  <span class="lab">Bodies</span>
+  <select id="bodies" aria-label="Bodies">
+    <option value="main">Governing, electoral, planning, school</option>
+    <option value="Governing">Governing body only</option>
+    <option value="Electoral">Electoral boards</option>
+    <option value="Planning">Planning and zoning</option>
+    <option value="School">School boards</option>
+    <option value="all">All bodies</option>
+  </select>
+  <select id="loc" aria-label="Locality"><option value="">All localities</option></select>
+  <input id="q" type="search" placeholder="Search" aria-label="Search titles and summaries">
+</div>
+<div class="count" id="count"></div>
+
+<div class="cols">
+  <main id="docket"></main>
+  <aside>
+    <h2>Elections</h2>
+    <p>Electoral board meetings and any item flagged for polling places, precincts, the registrar or results.</p>
+    <div id="watch"></div>
+    <div class="about" id="about"></div>
+  </aside>
+</div>
+</div>
+<script>
+{
+const ROWS = __ROWS__;
+const META = __META__;
+const FLAGS = [["","All"],["elections","Elections"],["budget","Budget"],["landuse","Land use"],["schools","Schools"],["appointments","Appointments"]];
+const FLAGNAME = Object.fromEntries(FLAGS);
+const MAIN = new Set(["Governing","Electoral","Planning","School"]);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pd = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
+const fmt = (d, o) => d.toLocaleDateString("en-US", o);
+const hm = t => { if (!t) return ""; const [h,m] = t.split(":").map(Number); return `${(h % 12) || 12}:${String(m).padStart(2,"0")} ${h < 12 ? "a.m." : "p.m."}`; };
+const TODAY = META.today;
+const allNew = ROWS.every(r => r.new >= TODAY);
+let view = "up", flag = "", bodies = "main", loc = "", q = "";
+
+document.getElementById("today").textContent = fmt(pd(TODAY), {weekday:"long", year:"numeric", month:"long", day:"numeric"});
+document.getElementById("note").textContent = `${META.meetings.toLocaleString()} meetings from ${META.localities} localities' public meeting sites, 30 days back and 60 ahead. Summaries are written by Claude from each posted file; open the document before quoting it.`;
+document.getElementById("about").innerHTML = `<b>About</b><br>Read from CivicPlus Agenda Center and CivicClerk pages that localities publish. Other platforms (Granicus, Legistar, BoardDocs and more) are not read yet, so many localities are missing. Updated ${esc(META.built)}.`;
+
+const vEl = document.getElementById("view");
+vEl.innerHTML = [["up","Coming up"],["past","Past 30 days"]].map(([k,l]) => `<button data-k="${k}" aria-pressed="${k===view}">${l}</button>`).join("");
+vEl.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; view = b.dataset.k; vEl.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); });
+const fEl = document.getElementById("flags");
+fEl.innerHTML = FLAGS.map(([k,l]) => `<button data-k="${k}" aria-pressed="${k===flag}">${l}</button>`).join("");
+fEl.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; flag = b.dataset.k; fEl.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); });
+const lEl = document.getElementById("loc");
+lEl.innerHTML += [...new Set(ROWS.map(r => r.loc))].sort().map(l => `<option>${esc(l)}</option>`).join("");
+lEl.addEventListener("change", () => { loc = lEl.value; draw(); });
+document.getElementById("bodies").addEventListener("change", e => { bodies = e.target.value; draw(); });
+document.getElementById("q").addEventListener("input", e => { q = e.target.value.trim().toLowerCase(); draw(); });
+
+function docs(r) {
+  const label = {Agenda:"Agenda", Packet:"Packet", Minutes:"Minutes", Other:"File"};
+  const links = r.docs.map(d => `<a href="${esc(d.u)}" rel="noopener">${label[d.t] || esc(d.t)}</a>${d.p > 1 ? `<small>${d.p} pp</small> ` : ""}`);
+  if (!links.length && r.src) links.push(`<a href="${esc(r.src)}" rel="noopener">Meeting page</a>`);
+  return links.join(" ");
+}
+
+function item(r) {
+  const tags = r.flags.map(f => `<span class="t ${f}">${esc(FLAGNAME[f] || f)}</span>`).join("") + (!allNew && r.new >= TODAY ? `<span class="t new">New</span>` : "");
+  const sum = r.sum ? `<div class="sum"><span class="src">${r.from === "Minutes" ? "Minutes:" : "Agenda:"}</span>${esc(r.sum)}</div>` : "";
+  return `<div class="it${r.cancelled ? " cx" : ""}"><div class="kick">${esc(r.loc)} · ${esc(r.body)}${tags}</div>`
+       + `<h3>${esc(r.title)}${r.time ? `<span class="tm">${hm(r.time)}</span>` : ""}${r.cancelled ? ` <span class="tm">Cancelled</span>` : ""}</h3>`
+       + `<div class="docs">${docs(r)}</div>${sum}</div>`;
+}
+
+function match(r) {
+  if (bodies === "main" ? !MAIN.has(r.group) : bodies !== "all" && r.group !== bodies) return false;
+  if (flag && !r.flags.includes(flag)) return false;
+  if (loc && r.loc !== loc) return false;
+  if (q && !(`${r.loc} ${r.body} ${r.title} ${r.sum}`.toLowerCase().includes(q))) return false;
+  return true;
+}
+
+function draw() {
+  const rs = ROWS.filter(r => (view === "up" ? r.date >= TODAY : r.date < TODAY) && match(r))
+                 .sort((a,b) => view === "up" ? a.date.localeCompare(b.date) || (a.time||"").localeCompare(b.time||"") : b.date.localeCompare(a.date));
+  const days = [...new Set(rs.map(r => r.date))];
+  document.getElementById("count").textContent = `${rs.length} meeting${rs.length === 1 ? "" : "s"}`;
+  document.getElementById("docket").innerHTML = days.length ? days.map(d => {
+    const dt = pd(d);
+    return `<div class="day"><div class="dh">${esc(fmt(dt,{month:"short",day:"numeric"}))}<small>${d === TODAY ? "Today" : esc(fmt(dt,{weekday:"long"}))}</small></div><div>${rs.filter(r => r.date === d).map(item).join("")}</div></div>`;
+  }).join("") : `<div class="empty">No meetings match. Try another topic, body or locality.</div>`;
+}
+
+const near = r => Math.abs(pd(r.date) - pd(TODAY));
+document.getElementById("watch").innerHTML = ROWS.filter(r => r.group === "Electoral" || (MAIN.has(r.group) && r.flags.includes("elections")))
+  .sort((a,b) => near(a) - near(b)).slice(0, 8).sort((a,b) => b.date.localeCompare(a.date))
+  .map(r => `<div class="w"><b>${esc(r.loc)}, ${esc(fmt(pd(r.date),{month:"short",day:"numeric"}))}</b><a href="${esc((r.docs.find(d => d.t === "Minutes") || r.docs[0] || {}).u || r.src)}" rel="noopener">${esc(r.title)}</a>${r.sum ? `<span>${esc(r.sum.length > 180 ? r.sum.slice(0,177).replace(/\s+\S*$/,"") + "…" : r.sum)}</span>` : ""}</div>`).join("")
+  || `<p>No electoral business in this window.</p>`;
+draw();
+}
+</script>
+</body>
+</html>
