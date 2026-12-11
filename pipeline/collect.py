@@ -188,15 +188,26 @@ READERS = {"AgendaCenter": agenda_center, "CivicClerk": civicclerk}
 
 
 def sources(codes):
-    q = """SELECT LocalityCode, LocalityName, Website, MeetingsPlatform, MeetingsUrl, MeetingsGovLatest
+    """Main platform rows, plus one extra AgendaCenter row (site's /AgendaCenter page) for each locality that lists
+    AgendaCenter in MeetingsOther, e.g. Louisa's Electoral Board (phase 5)."""
+    q = """SELECT LocalityCode, LocalityName, Website, MeetingsPlatform, MeetingsUrl, MeetingsGovLatest, MeetingsOther
            FROM boards.SourceInventory
-           WHERE MeetingsPlatform IN ('AgendaCenter', 'CivicClerk')
-             AND (MeetingsGovLatest IS NULL OR MeetingsGovLatest >= '2026-01-01')
+           WHERE (MeetingsPlatform IN ('AgendaCenter', 'CivicClerk')
+                  AND (MeetingsGovLatest IS NULL OR MeetingsGovLatest >= '2026-01-01'))
+              OR (MeetingsOther LIKE '%AgendaCenter%' AND ISNULL(MeetingsPlatform, '') <> 'AgendaCenter'
+                  AND Website IS NOT NULL)
            ORDER BY LocalityCode"""
     with cn() as c:
         cur = c.cursor()
         rows = [dict(zip([d[0] for d in cur.description], r)) for r in cur.execute(q).fetchall()]
-    return [r for r in rows if not codes or r["LocalityCode"] in codes]
+    out = []
+    for r in rows:
+        if r["MeetingsPlatform"] in READERS and (r["MeetingsGovLatest"] is None
+                                                 or str(r["MeetingsGovLatest"]) >= "2026-01-01"):
+            out.append(r)
+        if "AgendaCenter" in (r["MeetingsOther"] or "") and r["MeetingsPlatform"] != "AgendaCenter":
+            out.append(dict(r, MeetingsPlatform="AgendaCenter", MeetingsUrl=None))
+    return [r for r in out if not codes or r["LocalityCode"] in codes]
 
 
 def collect_one(src, offline, lo, hi):

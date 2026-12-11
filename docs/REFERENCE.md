@@ -48,8 +48,11 @@ meeting-platform inventory.
   `/v1/Meetings/GetMeetingFileStream(fileId=N,plainText=false)`. Times are local wall-clock with a Z suffix.
   robots.txt allows all (content signal ai-train=no; summarizing is not training). Some agendas are posted "with Actions
   Taken".
-- Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Phase 1
-  reads only `MeetingsPlatform`; `MeetingsOther` lists the rest (phase 5).
+- Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
+  2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
+  `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange, York (CivicClerk main) and Bristol, Chesapeake, Falls
+  Church, Hopewell, Norfolk, Suffolk (main platform blocks crawlers, so Agenda Center is their only coverage). First load:
+  221 meetings, 339 documents. York posts its EDA and Towing Advisory Board on both platforms, so they can show twice.
 
 ## Documents (phase 2)
 
