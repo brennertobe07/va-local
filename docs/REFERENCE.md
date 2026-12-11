@@ -22,7 +22,7 @@ meeting-platform inventory.
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment` |
 | `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); no API calls |
-| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> analyze -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
+| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> analyze -> analyze `--appointments` (a failure there continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
 | `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` filled by render.py) |
 | `index.html` | Rendered page at the repo root, served by GitHub Pages |
 | `CNAME` | `local.vadems.org` |
