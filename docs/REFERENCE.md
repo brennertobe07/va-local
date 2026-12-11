@@ -58,9 +58,10 @@ meeting-platform inventory.
   Loudoun lists eSCRIBE in `MeetingsOther` but has no known eSCRIBE URL (pub-loudoun 404s), so it is not read.
 - Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
   2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
-  `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange, York (CivicClerk main) and Bristol, Chesapeake, Falls
+  `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange (CivicClerk main) and Bristol, Chesapeake, Falls
   Church, Hopewell, Norfolk, Suffolk (main platform blocks crawlers, so Agenda Center is their only coverage). First load:
-  221 meetings, 339 documents. York posts its EDA and Towing Advisory Board on both platforms, so they can show twice.
+  221 meetings, 339 documents. York was dropped from the list 2026-12-11: its Agenda Center meetings (EDA, Towing Advisory Board) were all on
+  CivicClerk too, so they showed twice (va-boards sql/05; the 4 duplicates were deleted).
 
 ## Documents (phase 2)
 
