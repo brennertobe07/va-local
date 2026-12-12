@@ -16,6 +16,14 @@ appointment words (up to APPT_CHARS). No date limit; --redo replaces a file's ro
 
     python pipeline\\analyze.py --appointments --dry-run   # print what it finds, write nothing
     python pipeline\\analyze.py --appointments
+
+--issues (phase 6): for each analyzed file (non-empty Summary) not yet tagged (IssuesOn NULL), one more call that
+lists up to 5 substantive local issues: a category (ISSUE_CATS), a short specific label, the stage and whether it is
+major. Into meet.Issue; feeds the page's Issues view. Same first HEAD_CHARS as the summary. No date limit; --redo
+replaces a file's rows.
+
+    python pipeline\\analyze.py --issues --dry-run --limit 2   # print, write nothing
+    python pipeline\\analyze.py --issues
 """
 import argparse, json, os, re, sys
 from collections import defaultdict
@@ -101,6 +109,124 @@ APPT_SCHEMA = {
     "required": ["appointments"],
     "additionalProperties": False,
 }
+
+
+ISSUE_CATS = ["Data centers", "Energy", "Housing", "Development and rezoning", "Schools", "Taxes and budget",
+              "Water and sewer", "Transportation", "Public safety", "Elections and voting", "Broadband", "Cannabis",
+              "Environment and parks", "Health and human services", "Economic development", "Agriculture and rural",
+              "Government operations", "Other"]
+STAGES = ["Public hearing", "Vote", "Decided", "Discussion", "Presentation"]
+
+ISSUE_SYSTEM = """You list the substantive local issues in a Virginia local-government agenda or minutes.
+
+Return 0-5 issues, most significant first. Skip routine items: approval of minutes, proclamations and recognitions,
+consent-agenda bill lists, ordinary board appointments, officer elections, staff reports with no decision.
+- category: the closest from the list. Rules:
+  - Data centers: only when the text says "data center" (or names a known data center project). A rezoning to
+    industrial, a warehouse or an unnamed "prospective business" is Development and rezoning or Economic development.
+  - Energy: solar, battery storage, transmission lines, power plants, utility-scale energy.
+  - Health and human services: social services, CSA/CPMT, health department, opioid or other settlements.
+  - Taxes and budget: budget, appropriations, tax rates and tax ordinances (a cannabis tax is Cannabis).
+- label: 4-12 words, specific: name the project, place, size or dollar amount when the text gives them
+  (e.g. "Rezoning 420 acres on Route 29 for a data center campus"). Facts only, no opinion.
+- stage: what happens at this meeting (Public hearing, Vote, Decided, Discussion, Presentation).
+- major: true for a public hearing, a large or contested item (big money, large land, many residents affected) or a
+  new local policy or ordinance; false otherwise. A closed session is never major.
+If the file is not a meeting document or has nothing substantive, return an empty list."""
+
+ISSUE_SCHEMA = {
+    "type": "object",
+    "properties": {"issues": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"category": {"type": "string", "enum": ISSUE_CATS}, "label": {"type": "string"},
+                       "stage": {"type": "string", "enum": STAGES}, "major": {"type": "boolean"}},
+        "required": ["category", "label", "stage", "major"],
+        "additionalProperties": False}}},
+    "required": ["issues"],
+    "additionalProperties": False,
+}
+
+
+def issue_todo(codes, limit, redo):
+    q = """SELECT d.DocumentId, d.DocType, d.DocText, m.LocalityCode, s.LocalityName, m.Body, m.MeetingDate, m.Title
+           FROM meet.Document d
+           JOIN meet.Meeting m ON m.MeetingId = d.MeetingId
+           JOIN boards.SourceInventory s ON s.LocalityCode = m.LocalityCode
+           WHERE d.Summary IS NOT NULL AND d.Summary <> '' AND d.DocText IS NOT NULL
+             AND (d.IssuesOn IS NULL OR ? = 1)
+           ORDER BY m.LocalityCode, m.MeetingDate DESC"""
+    with collect.cn() as c:
+        rows = c.cursor().execute(q, 1 if redo else 0).fetchall()
+    by = defaultdict(list)
+    for r in rows:
+        if (not codes or r.LocalityCode in codes) and (not limit or len(by[r.LocalityCode]) < limit):
+            by[r.LocalityCode].append(r)
+    return [r for v in by.values() for r in v]
+
+
+def extract_issues(client, r):
+    """(DocumentId, issues, usage) for one document; issues None on failure."""
+    head = r.DocText[:HEAD_CHARS]
+    cut = " (first part only)" if len(r.DocText) > HEAD_CHARS else ""
+    user = (f"Locality: {r.LocalityName}\nBody: {r.Body}\nMeeting date: {r.MeetingDate}\n"
+            f"Document: {r.DocType}{cut}\n\n<document>\n{head}\n</document>")
+    try:
+        resp = client.messages.create(
+            model=MODEL, max_tokens=1500, system=ISSUE_SYSTEM,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": ISSUE_SCHEMA}},
+            messages=[{"role": "user", "content": user}])
+    except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+        print(f"  doc {r.DocumentId}: {type(e).__name__}: {str(e)[:100]}", flush=True)
+        return r.DocumentId, None, None
+    if resp.stop_reason != "end_turn":
+        print(f"  doc {r.DocumentId}: stop_reason {resp.stop_reason}", flush=True)
+        return r.DocumentId, None, resp.usage
+    try:
+        out = json.loads(next(b.text for b in resp.content if b.type == "text"))["issues"]
+    except (StopIteration, json.JSONDecodeError, KeyError):
+        print(f"  doc {r.DocumentId}: unreadable reply", flush=True)
+        return r.DocumentId, None, resp.usage
+    rows = [dict(category=i["category"], label=" ".join(str(i["label"]).split())[:200], stage=i["stage"],
+                 major=bool(i["major"]))
+            for i in out if i.get("category") in ISSUE_CATS and i.get("stage") in STAGES
+            and str(i.get("label", "")).strip()]
+    return r.DocumentId, rows[:5], resp.usage
+
+
+def run_issues(a):
+    rows = issue_todo(set(a.locality), a.limit, a.redo)
+    print(f"{len(rows)} analyzed files to tag for issues with {MODEL}", flush=True)
+    if not rows:
+        return
+    client = anthropic.Anthropic()
+    with ThreadPoolExecutor(WORKERS) as ex:
+        results = list(ex.map(lambda r: extract_issues(client, r), rows))
+    in_tok = sum(u.input_tokens for *_, u in results if u)
+    out_tok = sum(u.output_tokens for *_, u in results if u)
+    ok = [(d, x) for d, x, _ in results if x is not None]
+    meta = {r.DocumentId: r for r in rows}
+    if a.dry_run or len(ok) <= 20:
+        for d, x in ok:
+            r = meta[d]
+            print(f"\n[{r.LocalityCode}] {r.MeetingDate} {r.Body} - {r.DocType} (doc {d}): {len(x)} issues")
+            for t in x:
+                print(f"  {'MAJOR' if t['major'] else '     '} {t['category']:<26} {t['stage']:<14} {t['label']}")
+    if not a.dry_run:
+        with collect.cn() as c:
+            cur = c.cursor()
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            for d, x in ok:
+                cur.execute("DELETE meet.Issue WHERE DocumentId = ?", d)
+                for n, t in enumerate(x, 1):
+                    cur.execute("""INSERT meet.Issue (DocumentId, LocalityCode, Rank, Category, Label, Stage, Major,
+                                   ExtractedOn) VALUES (?,?,?,?,?,?,?,?)""",
+                                d, meta[d].LocalityCode, n, t["category"], t["label"], t["stage"], int(t["major"]), now)
+                cur.execute("UPDATE meet.Document SET IssuesOn = ? WHERE DocumentId = ?", now, d)
+            c.commit()
+    cost = log_usage(len(rows), len(ok), in_tok, out_tok, "analyze --issues")
+    n = sum(len(x) for _, x in ok)
+    print(f"\n{len(ok)} of {len(rows)} tagged, {n} issues{' (dry run, nothing written)' if a.dry_run else ''}; "
+          f"tokens in {in_tok:,} / out {out_tok:,}; est ${cost:.4f}")
 
 
 def appt_text(text):
@@ -273,9 +399,12 @@ def main():
     ap.add_argument("--redo", action="store_true", help="analyze again files that already have a summary")
     ap.add_argument("--dry-run", action="store_true", help="call the API and print; write nothing to the database")
     ap.add_argument("--appointments", action="store_true", help="list board appointments from flagged files (phase 5)")
+    ap.add_argument("--issues", action="store_true", help="tag local issues on analyzed files (phase 6)")
     a = ap.parse_args()
     if a.appointments:
         return run_appointments(a)
+    if a.issues:
+        return run_issues(a)
 
     rows = todo(a.days_back, set(a.locality), a.limit, a.redo)
     print(f"{len(rows)} files to analyze with {MODEL}", flush=True)
