@@ -71,6 +71,12 @@ meeting-platform inventory.
   Alexandria, Bath, Buchanan, Galax, Greensville, King & Queen, Richmond County (NotFound), Northampton (BoardDocs);
   Stafford is CivicClerk (tenant staffordcova). Bland's files are scanned (NoText). First load: 199 meetings incl.
   Stafford, 227 files analyzed, $0.24.
+- **NotFound re-survey (2026-12-12):** the first inventory crawl missed Agenda Center pages that homepages don't link
+  (try `<Website>/AgendaCenter` on any CivicPlus site) and CivicClerk embeds (`clerkEmbedProps = {"tenant": ...}` in the
+  page). Added: Craig, Northumberland, Shenandoah, Petersburg (City Council stopped posting there in March 2024; other
+  boards current), Poquoson (Agenda Center); Amherst, Danville, King William (CivicClerk). Portsmouth runs the older
+  CivicClerk V8 (no `/v1/Events` API, 404) and is not read. A new locality's backlog needs a hand run with
+  `--days-back 90` (collect, fetch_docs, analyze); the daily run looks back 14 / 30 days.
 - Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
   2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
   `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange (CivicClerk main) and Bristol, Chesapeake, Falls
