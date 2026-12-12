@@ -77,6 +77,12 @@ meeting-platform inventory.
   boards current), Poquoson (Agenda Center); Amherst, Danville, King William (CivicClerk). Portsmouth runs the older
   CivicClerk V8 (no `/v1/Events` API, 404) and is not read. A new locality's backlog needs a hand run with
   `--days-back 90` (collect, fetch_docs, analyze); the daily run looks back 14 / 30 days.
+- **DocumentCenter + Error re-check (2026-12-12):** Mathews, Spotsylvania, Martinsville embed CivicClerk on their
+  meeting pages (read as CivicClerk). CivicPlus Document Center folders load their file lists from
+  `/Admin/DocumentCenter/Folder/GetDocumentsForAFolder`, which robots.txt disallows, and the files are not in the
+  sitemap, so Document Center is not read (Dickenson). Franklin City moved to franklinva.gov: `agenda_center()` now
+  resolves links against `MeetingsUrl`'s host (falls back to `Website`); its City Council last posted there July 2026.
+  Staunton 403s (Blocked); Fluvanna and Giles are unreachable from the VM (Error).
 - Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
   2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
   `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange (CivicClerk main) and Bristol, Chesapeake, Falls
