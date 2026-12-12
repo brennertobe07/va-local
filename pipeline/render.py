@@ -4,10 +4,16 @@ Meetings from --days-back days ago (default 30) to --days-ahead days ahead (defa
 its file links, the summary (minutes preferred over agenda; an agenda whose text repeats another one in the same
 locality is shown once) and the flags of all its files. Single-file HTML, data embedded as JSON; no API calls.
 
+Phase 6: the Issues view. meet.Issue rows for meetings in the last --issue-days days (default 90) and ahead, with
+near-identical items in one locality + category merged (joint agendas repeat items; the newest is kept), and each
+item's "shared" count: how many other localities have a similar label. Board seats open or opening per locality
+(meet.Appointment, board names and counts only) for the locality brief.
+
     python pipeline\\render.py
     python pipeline\\render.py --out C:\\somewhere\\index.html
 """
 import argparse, json, os, sys
+import re
 from collections import defaultdict
 from datetime import date, datetime
 
@@ -80,10 +86,93 @@ def build(rows):
     return out
 
 
+STOP = set("a an the of for and to on in at by with from about into over under its this that new county city town "
+           "public hearing recommended recommendation award approval approve update proposed request".split())
+
+
+GENERIC = set("rezoning rezone acres acre road drive route street zoning text amendment amendments ordinance budget "
+              "fy26 fy27 fy28 plan comprehensive permit conditional special use district property homes lots".split())
+
+
+def words(s):
+    return {w for w in re.sub(r"[^a-z0-9 ]", " ", s.lower()).split() if w not in STOP and len(w) > 2}
+
+
+def similar(a, b):
+    return len(a & b) / max(1, min(len(a), len(b))) >= 0.5
+
+
+def load_issues(issue_days, days_ahead):
+    q = f"""SELECT i.LocalityCode, s.LocalityName, i.Category, i.Label, i.Stage, i.Major, i.Rank, m.MeetingDate,
+                   m.Body, m.MeetingId, d.DocType, d.Url
+            FROM meet.Issue i
+            JOIN meet.Document d ON d.DocumentId = i.DocumentId
+            JOIN meet.Meeting m ON m.MeetingId = d.MeetingId
+            JOIN boards.SourceInventory s ON s.LocalityCode = i.LocalityCode
+            WHERE m.MeetingDate BETWEEN DATEADD(day, -{int(issue_days)}, CAST(GETDATE() AS date))
+                                    AND DATEADD(day, {int(days_ahead)}, CAST(GETDATE() AS date))
+            ORDER BY m.MeetingDate DESC, CASE d.DocType WHEN 'Minutes' THEN 0 ELSE 1 END, i.Rank"""
+    with collect.cn() as c:
+        rows = c.cursor().execute(q).fetchall()
+    items = []
+    for r in rows:                                        # newest first, so the newest of near-duplicates is kept
+        w = words(r.Label)
+        loc = place(r.LocalityCode, r.LocalityName)
+        if any(o["loc"] == loc and o["cat"] == r.Category and similar(w, o["_w"]) for o in items):
+            continue
+        items.append({"loc": loc, "cat": r.Category, "label": r.Label, "stage": r.Stage, "major": bool(r.Major),
+                      "date": str(r.MeetingDate)[:10], "body": r.Body, "mid": r.MeetingId, "dt": r.DocType,
+                      "u": r.Url, "_w": w})
+    for it in items:                                      # other localities with a similar label (e.g. a statewide settlement)
+        it["shared"] = len({o["loc"] for o in items if o["loc"] != it["loc"] and o["cat"] == it["cat"]
+                            and len((it["_w"] & o["_w"]) - GENERIC) >= 3 and similar(it["_w"], o["_w"])})
+    same = lambda x, y: (x["cat"] == y["cat"] and len((x["_w"] & y["_w"]) - GENERIC) >= 3 and similar(x["_w"], y["_w"]))
+    cand = [i for i, it in enumerate(items) if it["shared"] >= 2]
+    parent = {i: i for i in cand}                         # connected components: similar labels chain into one group
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for x in cand:
+        for y in cand:
+            if x < y and same(items[x], items[y]):
+                parent[root(x)] = root(y)
+    comps = defaultdict(list)
+    for i in cand:
+        comps[root(i)].append(i)
+    for n, (_, members) in enumerate(sorted(comps.items()), 1):
+        if len({items[i]["loc"] for i in members}) >= 3:
+            for i in members:
+                items[i]["grp"] = n
+    for it in items:
+        del it["_w"]
+    return items
+
+
+def load_openings():
+    """{locality: [[board, seats, statuses], ...]} from meet.Appointment: open / opening seats, no names."""
+    q = """SELECT a.LocalityCode, s.LocalityName, a.Board, a.Action, a.District
+           FROM meet.Appointment a JOIN boards.SourceInventory s ON s.LocalityCode = a.LocalityCode
+           WHERE a.Action IN ('Vacancy', 'Resigned', 'TermEnding', 'Pending')"""
+    with collect.cn() as c:
+        rows = c.cursor().execute(q).fetchall()
+    label = {"Vacancy": "open", "Resigned": "open", "TermEnding": "term ending", "Pending": "appointment on agenda"}
+    seats = defaultdict(lambda: defaultdict(set))
+    for r in rows:
+        m = re.match(r"^\s*([A-Z&]{2,8})\s*\((.+)\)\s*$", r.Board)
+        board = " ".join((m.group(2) if m else r.Board).split())
+        dist = re.sub(r"[^a-z0-9]", "", (r.District or "").lower()).replace("district", "") or f"_{r.Action}"
+        seats[place(r.LocalityCode, r.LocalityName)][board].add((dist, label[r.Action]))
+    return {loc: [[b, len({d for d, _ in v}), sorted({st for _, st in v})] for b, v in sorted(bs.items())]
+            for loc, bs in seats.items()}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days-back", type=int, default=30)
     ap.add_argument("--days-ahead", type=int, default=60)
+    ap.add_argument("--issue-days", type=int, default=90, help="Issues view: meetings this many days back")
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--min-meetings", type=int, default=0,
                     help="write nothing and exit 2 if fewer meetings than this (daily run guard)")
@@ -98,12 +187,17 @@ def main():
             "localities": n_loc, "meetings": len(items)}
     html = open(TEMPLATE, encoding="utf-8").read()
     data = json.dumps(items, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    html = html.replace("__ROWS__", data).replace("__META__", json.dumps(meta))
+    issues = load_issues(a.issue_days, a.days_ahead)
+    meta["issueDays"] = a.issue_days
+    js = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    html = (html.replace("__ROWS__", data).replace("__META__", json.dumps(meta))
+                .replace("__ISSUES__", js(issues)).replace("__OPEN__", js(load_openings())))
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with open(a.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
     with_sum = sum(1 for m in items if m["sum"])
-    print(f"{len(items)} meetings ({with_sum} with summaries) from {n_loc} localities -> {a.out} ({len(html):,} bytes)")
+    print(f"{len(items)} meetings ({with_sum} with summaries) from {n_loc} localities, {len(issues)} issues "
+          f"-> {a.out} ({len(html):,} bytes)")
 
 
 if __name__ == "__main__":

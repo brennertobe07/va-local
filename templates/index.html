@@ -47,6 +47,33 @@ aside p{font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--m
 .w b{display:block}.w span{display:block;color:#444;margin-top:3px;font-size:13px}
 .about{background:var(--card);border:1px solid var(--rule);padding:10px 12px;font:13px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif;margin-top:18px;color:#333}
 .empty{padding:24px 0;font:15px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute)}
+/* Issues view (phase 6) */
+.mode{display:flex;gap:8px;justify-content:center;margin:0 0 10px}
+.mode button{min-height:44px;padding:0 20px;font-size:15px}
+span.meet-only{display:contents}body.issues .meet-only{display:none}body.issues .cols{grid-template-columns:minmax(0,1fr)}body.issues aside{display:none}
+body:not(.issues) #iview{display:none}
+#iview h2{font:900 26px/1.15 "Times New Roman",Times,serif;margin:22px 0 4px;border-bottom:2px solid var(--ink);padding-bottom:4px}
+#iview h2 small,#iview h4 small{font:600 13px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin-left:8px}
+.lede{font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:4px 0 10px;max-width:820px}
+table.cats{width:100%;border-collapse:collapse}table.cats td{border-bottom:1px solid var(--rule);padding:8px 8px 8px 0;vertical-align:top}
+td.cn{font-weight:700;width:200px}td.cn button{all:unset;cursor:pointer;font-weight:700}td.cn button:hover{color:var(--red);text-decoration:underline}
+td.bars{width:220px}td.bars small{font:12px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute)}
+.bar2{position:relative;height:10px;background:var(--rule);border-radius:5px;margin:5px 0 3px}.bar2 span{position:absolute;left:0;top:0;height:10px;border-radius:5px}
+.b1{background:#c9c9c9}.b2{background:var(--ink)}
+.ex{font-size:15px;line-height:1.35}.ex+.ex{margin-top:3px}tr.muted td{color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.card,.box{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
+.card h4,.box h4,.topic h4{margin:0 0 6px;font:700 15px "Helvetica Neue",Helvetica,Arial,sans-serif}
+.card h4 button{all:unset;cursor:pointer}.card h4 button:hover{color:var(--red);text-decoration:underline}
+#iview ul{margin:0;padding-left:18px}#iview li{margin:3px 0;font-size:15px;line-height:1.35}
+.st{font:600 11px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);border:1px solid var(--rule);border-radius:8px;padding:0 6px;margin-left:4px;white-space:nowrap}
+.st.up{color:var(--red);border-color:var(--red)}
+a.isrc{font:12px "Helvetica Neue",Helvetica,Arial,sans-serif;margin-left:4px;white-space:nowrap}
+.locs{font:13px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin-top:4px}
+.bcols{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px}.topic{margin:12px 0}
+.box+.box{margin-top:12px}.fine{font:12px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:6px 0 0}
+.pick{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:10px 0 0}
+@media(max-width:900px){.bcols{grid-template-columns:minmax(0,1fr)}td.cn{width:auto}td.bars{width:110px}table.cats td:last-child{display:none}}
 </style>
 </head>
 <body>
@@ -57,12 +84,13 @@ aside p{font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--m
   <div class="date" id="today"></div>
 </header>
 <p class="note" id="note"></p>
+<div class="mode" id="mode" role="group" aria-label="View"><button data-m="meet" aria-pressed="true">Meetings</button><button data-m="issues" aria-pressed="false">Issues</button></div>
 
 <div class="bar" role="group" aria-label="Filters">
-  <span class="grp" id="view"></span>
+  <span class="meet-only"><span class="grp" id="view"></span>
   <span class="lab">Topic</span><span class="grp" id="flags"></span>
-  <span class="lab">Bodies</span>
-  <select id="bodies" aria-label="Bodies">
+  <span class="lab">Bodies</span></span>
+  <select id="bodies" class="meet-only" aria-label="Bodies">
     <option value="main">Governing, electoral, planning, school</option>
     <option value="Governing">Governing body only</option>
     <option value="Electoral">Electoral boards</option>
@@ -73,9 +101,10 @@ aside p{font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--m
   <select id="loc" aria-label="Locality"><option value="">All localities</option></select>
   <input id="q" type="search" placeholder="Search" aria-label="Search titles and summaries">
 </div>
-<div class="count" id="count"></div>
+<div class="count meet-only" id="count"></div>
+<div id="iview"></div>
 
-<div class="cols">
+<div class="cols meet-only">
   <main id="docket"></main>
   <aside>
     <h2>Elections</h2>
@@ -89,6 +118,8 @@ aside p{font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--m
 {
 const ROWS = __ROWS__;
 const META = __META__;
+const ISSUES = __ISSUES__;
+const OPEN = __OPEN__;
 const FLAGS = [["","All"],["elections","Elections"],["budget","Budget"],["landuse","Land use"],["schools","Schools"],["appointments","Appointments"]];
 const FLAGNAME = Object.fromEntries(FLAGS);
 const MAIN = new Set(["Governing","Electoral","Planning","School"]);
@@ -102,7 +133,7 @@ let view = "up", flag = "", bodies = "main", loc = "", q = "";
 
 document.getElementById("today").textContent = fmt(pd(TODAY), {weekday:"long", year:"numeric", month:"long", day:"numeric"});
 document.getElementById("note").textContent = `${META.meetings.toLocaleString()} meetings from ${META.localities} localities' public meeting sites, 30 days back and 60 ahead. Summaries are written by Claude from each posted file; open the document before quoting it.`;
-document.getElementById("about").innerHTML = `<b>About</b><br>Read from CivicPlus Agenda Center and CivicClerk pages that localities publish. Other platforms (Granicus, Legistar, BoardDocs and more) are not read yet, so many localities are missing. Updated ${esc(META.built)}.`;
+document.getElementById("about").innerHTML = `<b>About</b><br>Read from CivicPlus Agenda Center, CivicClerk and eSCRIBE pages that localities publish. Other platforms (Granicus, Legistar, BoardDocs and more) are not read yet, so many localities are missing. Updated ${esc(META.built)}.`;
 
 const vEl = document.getElementById("view");
 vEl.innerHTML = [["up","Coming up"],["past","Past 30 days"]].map(([k,l]) => `<button data-k="${k}" aria-pressed="${k===view}">${l}</button>`).join("");
@@ -139,7 +170,7 @@ function match(r) {
   return true;
 }
 
-function draw() {
+function drawMeet() {
   const rs = ROWS.filter(r => (view === "up" ? r.date >= TODAY : r.date < TODAY) && match(r))
                  .sort((a,b) => view === "up" ? a.date.localeCompare(b.date) || (a.time||"").localeCompare(b.time||"") : b.date.localeCompare(a.date));
   const days = [...new Set(rs.map(r => r.date))];
@@ -155,7 +186,107 @@ document.getElementById("watch").innerHTML = ROWS.filter(r => r.group === "Elect
   .sort((a,b) => near(a) - near(b)).slice(0, 8).sort((a,b) => b.date.localeCompare(a.date))
   .map(r => `<div class="w"><b>${esc(r.loc)}, ${esc(fmt(pd(r.date),{month:"short",day:"numeric"}))}</b><a href="${esc((r.docs.find(d => d.t === "Minutes") || r.docs[0] || {}).u || r.src)}" rel="noopener">${esc(r.title)}</a>${r.sum ? `<span>${esc(r.sum.length > 180 ? r.sum.slice(0,177).replace(/\s+\S*$/,"") + "…" : r.sum)}</span>` : ""}</div>`).join("")
   || `<p>No electoral business in this window.</p>`;
-draw();
+// ---------- Issues view (phase 6) ----------
+let mode = "meet";
+const BROAD = new Set(["Development and rezoning","Taxes and budget","Government operations","Economic development","Health and human services","Other"]);
+const LOCALISH = new Set(["Government operations","Other","Public safety","Transportation","Water and sewer","Schools","Environment and parks","Agriculture and rural"]);
+const iDate = d => fmt(pd(d), {month:"short", day:"numeric"});
+const iTxt = i => `${i.loc} ${i.cat} ${i.label} ${i.body}`.toLowerCase();
+function iLine(i, showLoc) {
+  const up = i.date > TODAY;
+  return `<li>${showLoc ? `<b>${esc(i.loc)}</b>: ` : ""}${esc(i.label)} <span class="st${up ? " up" : ""}">${esc(i.stage)}${up ? " · upcoming" : ""}</span>`
+       + `<a class="isrc" href="${esc(i.u)}" rel="noopener">${esc(iDate(i.date))} ${esc(i.dt.toLowerCase())}</a></li>`;
+}
+const locBtn = l => `<button data-loc="${esc(l)}">${esc(l)}</button>`;
+function catStats(items) {
+  const any = {}, maj = {};
+  for (const i of items) { (any[i.cat] ||= new Set()).add(i.loc); if (i.major) (maj[i.cat] ||= new Set()).add(i.loc); }
+  return {any, maj, n: c => (maj[c] || new Set()).size};
+}
+function spotlight(cat, items) {
+  const by = {};
+  for (const i of items.filter(i => i.cat === cat)) (by[i.loc] ||= []).push(i);
+  const rank = its => [its.some(i => i.date > TODAY) ? 0 : 1, -its.filter(i => i.major).length];
+  const locs = Object.keys(by).sort((a,b) => { const x = rank(by[a]), y = rank(by[b]); return x[0]-y[0] || x[1]-y[1] || a.localeCompare(b); });
+  return `<section><h2>Spotlight: ${esc(cat.toLowerCase())} <small>${locs.length} localities</small></h2><div class="grid">`
+       + locs.map(l => `<div class="card"><h4>${locBtn(l)}</h4><ul>${by[l].sort((a,b) => b.date.localeCompare(a.date)).slice(0,3).map(i => iLine(i,false)).join("")}</ul></div>`).join("")
+       + `</div></section>`;
+}
+function statewide(items) {
+  const S = catStats(items), cats = Object.keys(S.any);
+  const locs = new Set(items.map(i => i.loc)).size;
+  const mx = Math.max(1, ...cats.map(c => S.any[c].size));
+  cats.sort((a,b) => (a === "Other" || a === "Government operations") - (b === "Other" || b === "Government operations") || S.n(b) - S.n(a) || S.any[b].size - S.any[a].size);
+  const rows = cats.map(c => {
+    const ex = [], seen = new Set();
+    for (const i of items.filter(i => i.cat === c && i.major).sort((a,b) => b.date.localeCompare(a.date))) { if (!seen.has(i.loc)) { seen.add(i.loc); ex.push(i); } if (ex.length === 2) break; }
+    return `<tr class="${c === "Other" || c === "Government operations" ? "muted" : ""}"><td class="cn">${esc(c)}</td><td class="bars"><div class="bar2"><span class="b1" style="width:${100*S.any[c].size/mx}%"></span><span class="b2" style="width:${100*S.n(c)/mx}%"></span></div><small>${S.n(c)} with a major item · ${S.any[c].size} any</small></td><td>${ex.map(i => `<div class="ex"><b>${esc(i.loc)}</b>: ${esc(i.label)}</div>`).join("")}</td></tr>`;
+  }).join("");
+  const spots = cats.filter(c => !BROAD.has(c) && S.n(c) >= 3).sort((a,b) => S.n(b) - S.n(a)).slice(0, 3);
+  const groups = {};
+  for (const i of items) if (i.grp) (groups[i.grp] ||= []).push(i);
+  const gl = Object.values(groups).map(g => ({g, locs: [...new Set(g.map(i => i.loc))].sort()})).sort((a,b) => b.locs.length - a.locs.length);
+  const only = {};
+  for (const i of items.filter(i => i.major && !i.shared && (LOCALISH.has(i.cat) || S.n(i.cat) <= 5)).sort((a,b) => b.date.localeCompare(a.date)))
+    if ((only[i.loc] ||= []).length < 2) only[i.loc].push(i);
+  return `<section><h2>Across Virginia <small>${items.length.toLocaleString()} issues in ${locs} localities</small></h2>
+    <p class="lede">Claude tags each agenda and minutes file with up to five issues. Grey: localities with the issue on an agenda; black: localities with a major item (a public hearing, a large or contested project, or a new local policy). The newest two major items are shown. Meetings from the last ${META.issueDays} days and ahead.</p>
+    <table class="cats">${rows}</table></section>`
+    + spots.map(c => spotlight(c, items)).join("")
+    + (gl.length ? `<section><h2>Shared across localities <small>the same item in three or more places</small></h2><div class="grid">`
+      + gl.map(({g, locs}) => `<div class="card"><h4>${esc(g[0].label)}</h4><div class="locs">${esc(g[0].cat)} · ${locs.length} localities: ${locs.map(esc).join(", ")}</div></div>`).join("") + `</div></section>` : "")
+    + `<section><h2>Only here <small>big local items that aren't a statewide pattern</small></h2>
+    <p class="lede">Major items not seen in other localities. These are the issues someone serving or running there would be expected to know.</p><div class="grid">`
+    + Object.keys(only).sort().map(l => `<div class="card"><h4>${locBtn(l)}</h4><ul>${only[l].map(i => iLine(i,false)).join("")}</ul></div>`).join("") + `</div></section>`
+    + `<p class="pick">Pick a locality above, or in the locality list, for its brief: top issues, what's coming up and board seats open.</p>`;
+}
+function brief(l, all) {
+  const items = all.filter(i => i.loc === l), S = catStats(all);
+  if (!items.length) return `<div class="empty">No tagged issues for ${esc(l)} yet. Its meetings are on the Meetings view.</div>`;
+  const cnt = {};
+  for (const i of items) if (i.major && i.cat !== "Other" && i.cat !== "Government operations") cnt[i.cat] = (cnt[i.cat] || 0) + 1;
+  const cats = Object.keys(cnt).sort((a,b) => cnt[b] - cnt[a]).slice(0, 6);
+  const topics = cats.map(c => {
+    const n = S.n(c) - 1;
+    const its = items.filter(i => i.cat === c).sort((a,b) => b.major - a.major || b.date.localeCompare(a.date)).slice(0, 4);
+    return `<div class="topic"><h4>${esc(c)} <small>${n > 0 ? `also major in ${n} other localit${n === 1 ? "y" : "ies"}` : "not seen elsewhere"}</small></h4><ul>${its.map(i => iLine(i,false)).join("")}</ul></div>`;
+  }).join("");
+  const local = items.filter(i => i.major && (i.cat === "Other" || i.cat === "Government operations")).slice(0, 5);
+  const shared = items.filter(i => i.grp);
+  const up = items.filter(i => i.date > TODAY && i.major).sort((a,b) => a.date.localeCompare(b.date)).slice(0, 8);
+  const seats = OPEN[l] || [];
+  return `<section><h2>${esc(l)} <small>locality brief · ${items.length} issues from its agendas and minutes</small></h2><div class="bcols"><div>${topics}`
+    + (local.length ? `<div class="topic"><h4>Local business <small>other major items</small></h4><ul>${local.map(i => iLine(i,false)).join("")}</ul></div>` : "")
+    + (shared.length ? `<div class="topic"><h4>Also on other localities' agendas</h4><ul>${shared.map(i => iLine(i,false)).join("")}</ul></div>` : "")
+    + `</div><aside style="display:block"><div class="box"><h4>Coming up</h4><ul>${up.map(i => iLine(i,false)).join("") || "<li>No major items posted yet</li>"}</ul></div>`
+    + `<div class="box"><h4>Board seats open or opening</h4>${seats.length ? `<ul>${seats.map(([b,n,st]) => `<li><b>${esc(b)}</b>: ${n} seat${n > 1 ? "s" : ""} (${st.map(esc).join(", ")})</li>`).join("")}</ul>` : "<p class=fine>None found in its agendas.</p>"}<p class="fine">From the same agendas. Check the board's page before applying.</p></div></aside></div></section>`
+    + `<p class="pick"><button data-loc="">Back to all of Virginia</button></p>`;
+}
+function drawIssues() {
+  const items = q ? ISSUES.filter(i => iTxt(i).includes(q)) : ISSUES;
+  document.getElementById("iview").innerHTML = loc ? brief(loc, ISSUES) : (items.length ? statewide(items) : `<div class="empty">No issues match.</div>`);
+}
+function draw() { mode === "issues" ? drawIssues() : drawMeet(); }
+function setMode(m) {
+  mode = m; document.body.classList.toggle("issues", m === "issues");
+  document.querySelectorAll("#mode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
+  draw();
+}
+document.getElementById("mode").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); });
+document.getElementById("iview").addEventListener("click", e => {
+  const b = e.target.closest("button[data-loc]"); if (!b) return;
+  loc = b.dataset.loc;
+  if (loc && ![...lEl.options].some(o => o.value === loc)) lEl.add(new Option(loc, loc));
+  lEl.value = loc; draw(); window.scrollTo({top: document.getElementById("iview").offsetTop - 10});
+});
+// every brief's locality is selectable, even with no meetings in the window
+for (const l of [...new Set(ISSUES.map(i => i.loc))]) if (![...lEl.options].some(o => o.value === l)) lEl.add(new Option(l, l));
+[...lEl.options].slice(1).sort((x, y) => x.value.localeCompare(y.value)).forEach(o => lEl.add(o));
+if (location.hash.startsWith("#issues")) {
+  const l = decodeURIComponent(location.hash.slice(8));
+  if (l && [...lEl.options].some(o => o.value === l)) { loc = l; lEl.value = l; }
+  setMode("issues");
+} else draw();
 }
 </script>
 </body>
