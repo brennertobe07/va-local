@@ -1,7 +1,8 @@
 """VA Local, phase 1: collect meetings and their document links from each locality's meeting platform.
 
 Sources come from boards.SourceInventory (elections\\va-boards): MeetingsPlatform = 'AgendaCenter' (CivicPlus, one page per
-locality), 'CivicClerk' (public JSON API, one events call per locality, paged) or 'eSCRIBE' (one calendar data call). Agenda Center localities whose governing
+locality), 'CivicClerk' (public JSON API, one events call per locality, paged), 'eSCRIBE' (one calendar data call) or
+'SitePDF' (agenda/minutes PDFs listed on the locality's own pages; MeetingsUrl = the listing page(s), ' | ' between). Agenda Center localities whose governing
 body stopped posting before 2026 (MeetingsGovLatest) are skipped.
 
 Politeness: robots.txt read first for every host and obeyed; at least 10 s between requests to a host (more if
@@ -17,7 +18,7 @@ Window: meetings from --days-back (default 90) days ago to --days-ahead (default
 import argparse, hashlib, json, os, re, sys, time, urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 import pyodbc
 import requests
@@ -33,7 +34,7 @@ GROUPS = [   # first match wins; tested against the body name. Work sessions / r
     ("Other",     re.compile(r"advisory|youth", re.I)),
     ("Electoral", re.compile(r"electoral|registrar|election", re.I)),
     ("School",    re.compile(r"school board", re.I)),
-    ("Governing", re.compile(r"supervisors|city council|town council|^council\b|common council", re.I)),
+    ("Governing", re.compile(r"supervisors|city council|town council|^council\b|common council|^county board$", re.I)),
     ("Planning",  re.compile(r"planning|zoning|subdivision", re.I)),
 ]
 
@@ -240,7 +241,165 @@ def escribe(src, f, lo, hi):
     return out
 
 
-READERS = {"AgendaCenter": agenda_center, "CivicClerk": civicclerk, "eSCRIBE": escribe}
+# ---------------------------------------------------------------- SitePDF (agenda PDFs listed on the county's own site)
+MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+_MON = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+DATE_RX = [re.compile(rf"\b({_MON})[a-z]*\.?[\s_-]*(\d{{1,2}})(?:st|nd|rd|th)?,?[\s_-]+(20\d\d)\b", re.I),   # December 8, 2026
+           re.compile(r"(?<!\d)(\d{1,2})[-._/](\d{1,2})[-._/](20\d\d|\d\d)(?!\d)"),                       # 12-08-2026, 12.8.26
+           re.compile(r"(?<!\d)(20\d\d)[-._]?(\d\d)[-._]?(\d\d)(?!\d)"),                                  # 2026-12-08, 20261208
+           re.compile(r"(?<!\d)(\d\d)(\d\d)(20\d\d)(?!\d)")]                                              # 12082026
+DOC_RX = re.compile(r"\.pdf|/DownloadFile/|/DocumentCenter/View/|showpublisheddocument|/files/assets/", re.I)
+BODY_RX = re.compile(r"supervisors|council|county board|planning|school board|electoral|commission|authority|"
+                     r"\bboard\b|committee|\bcpmt\b|\bbza\b", re.I)
+
+
+def find_date(s):
+    """First real date in s (link text, file name or row text), or None."""
+    for i, rx in enumerate(DATE_RX):
+        for m in rx.finditer(s):
+            try:
+                if i == 0:
+                    d = date(int(m[3]), MONTHS[m[1][:3].lower()], int(m[2]))
+                elif i in (1, 3):
+                    y = int(m[3])
+                    d = date(y + 2000 if y < 100 else y, int(m[1]), int(m[2]))
+                else:
+                    d = date(int(m[1]), int(m[2]), int(m[3]))
+            except ValueError:
+                continue
+            if 2015 <= d.year <= 2030:
+                return d
+    return None
+
+
+def doc_kind(s):
+    s = s.lower()
+    if "minute" in s or re.search(r"(board|meeting|action) summary", s):
+        return "Minutes"
+    if re.search(r"packet|package", s):
+        return "Packet"
+    if "agenda" in s:
+        return "Agenda"
+    return None
+
+
+def default_body(src, url):
+    u = url.lower()
+    for k, b in (("planning", "Planning Commission"), ("electoral", "Electoral Board"), ("school", "School Board"),
+                 ("cpmt", "CPMT"), ("zoning", "Board of Zoning Appeals")):
+        if k in u:
+            return b
+    if "arlington" in u:
+        return "County Board"
+    return "City Council" if int(src["LocalityCode"]) >= 500 else "Board of Supervisors"
+
+
+def clean_body(t):
+    """Heading text -> body name, or None when it is not one (sentences, dates, search boxes, notices)."""
+    t = " ".join(t.split())
+    if (not 3 < len(t) < 70 or len(t.split()) > 8 or not BODY_RX.search(t) or find_date(t)
+            or re.search(r"search|list\b|previous|member|please|alert|notice|upcoming|\bsee\b|\?", t, re.I)):
+        return None
+    t = re.sub(r"^20\d\d\s+", "", t)
+    t = re.split(r"\s*\b(?:agendas?|minutes)\s*/", t, flags=re.I)[0]   # "Board Agenda/Minutes/Youtube"
+    for _ in range(3):
+        t = re.sub(r"(?:\s*(?:and|&)\s*)?\s*\b(agendas?|minutes|packets?|meetings?|documentation|archives?)\s*$", "", t,
+                   flags=re.I).strip(" -:,")
+    if t.isupper():
+        t = t.title().replace(" Of ", " of ")
+    return t if BODY_RX.search(t) and t.lower() not in ("board", "council", "the board") else None
+
+
+def page_body(a, src, url):
+    """The body a link belongs to: the nearest heading above it that names a body, else the page's body."""
+    for h in a.find_all_previous(["h1", "h2", "h3", "h4", "h5", "caption", "summary", "button", "strong"], limit=12):
+        b = clean_body(h.get_text(" "))
+        if b:
+            return b
+    return default_body(src, url)
+
+
+def slug_date_body(url, src):
+    """A meeting page's date and body from its URL, e.g. .../board-supervisors-environmental-committee-meeting-dec-1-2026
+    -> (2026-12-01, 'Board of Supervisors Environmental Committee'); a plain .../dec-08-2026-meeting -> the governing body."""
+    slug = unquote(urlparse(url).path.rstrip("/").rsplit("/", 1)[-1]).replace("-", " ")
+    d = find_date(slug)
+    words = re.sub(rf"\b({_MON})[a-z]*\s*\d{{1,2}}\s*20\d\d\b|\bmeetings?\b", " ", slug, flags=re.I).split()
+    body = " ".join(w.capitalize() if w not in ("of", "and") else w for w in words).replace("Board Supervisors",
+                                                                                         "Board of Supervisors")
+    return d, (body if BODY_RX.search(body) else default_body(src, url))
+
+
+def site_pdf(src, f, lo, hi):
+    """Agenda, minutes and packet PDFs listed on the locality's own pages (MeetingsUrl: one or more listing pages,
+    separated by ' | '). A link counts when its text, file name or row says agenda / minutes / packet and carries a
+    date; the date is the meeting date. Body: the nearest heading above the link that names a body, else the page's
+    (Planning / Electoral / ... from the URL, else the governing body). Links on one page with the same body and date are
+    one meeting. A meeting with a packet but no agenda gets its packet as the Agenda (fetch_docs reads Agenda and
+    Minutes; analyze reads the first 12,000 chars). A listing page with no document links (Fairfax) is a list of
+    meeting pages: pages whose URL carries a date in the window are read the same way (at most 25)."""
+    meetings = {}
+
+    def read(url, html, follow, page_date=None, page_body_name=None):
+        soup, found = BeautifulSoup(html, "html.parser"), 0
+        b = soup.find("base", href=True)
+        base = urljoin(url, b["href"]) if b else url   # Revize sites set <base href>: relative links resolve from it
+        subpages = []
+        for a in soup.find_all("a", href=True):
+            href = urljoin(base, a["href"].strip()).replace("/DownloadFile/", "/DownloadFileBytes/")   # Arlington's
+            # portal serves a "please wait" page at DownloadFile whose script loads DownloadFileBytes
+            text = " ".join(a.get_text(" ").split())
+            name = unquote(urlparse(href).path.rsplit("/", 1)[-1])
+            row = a.find_parent(["tr", "li", "p"])
+            rtext = " ".join(row.get_text(" ").split())[:300] if row else ""
+            if not DOC_RX.search(href):
+                if follow and urlparse(href).netloc == urlparse(url).netloc:
+                    d = find_date(name.replace("-", " "))
+                    if d and lo <= d <= hi:
+                        subpages.append(href)
+                continue
+            if re.search(r"notice|applicant|advertis|press release|speaker", text, re.I):
+                continue   # notices sit in the same rows as agendas and minutes; not meeting records
+            kind = doc_kind(text + " " + name) or (None if page_date else doc_kind(rtext) or doc_kind(urlparse(url).path))
+            d = find_date(text) or find_date(name) or find_date(rtext) or page_date
+            if not kind or not d:
+                continue
+            found += 1
+            if not lo <= d <= hi:
+                continue
+            body = page_body_name or page_body(a, src, url)
+            m = meetings.setdefault((body.lower(), d), dict(
+                SourceId=f"{d.isoformat()}|{body}"[:60], Body=body, MeetingDate=d, MeetingTime=None,
+                Title=f"{body} {d:%B} {d.day}, {d.year}", SourceUrl=url, docs=[]))
+            if href not in (u for _, _, u in m["docs"]):
+                m["docs"].append((kind, text[:300] or name[:300], href))
+        return found, subpages
+
+    for url in [u.strip() for u in (src["MeetingsUrl"] or "").split("|") if u.strip()]:
+        html = f.get(url)
+        if html is None:
+            continue
+        found, subs = read(url, html, True)
+        if not found:
+            for sub in list(dict.fromkeys(subs))[:25]:
+                h = f.get(sub)
+                if h:
+                    read(sub, h, False, *slug_date_body(sub, src))
+    out = []
+    for m in meetings.values():
+        if not any(k == "Agenda" for k, _, _ in m["docs"]):
+            m["docs"] = [("Agenda" if k == "Packet" else k, n, u) for k, n, u in m["docs"]]
+            seen = False   # only the first packet stands in for the agenda
+            for i, (k, n, u) in enumerate(m["docs"]):
+                if k == "Agenda":
+                    if seen:
+                        m["docs"][i] = ("Packet", n, u)
+                    seen = True
+        out.append(m)
+    return out
+
+
+READERS = {"AgendaCenter": agenda_center, "CivicClerk": civicclerk, "eSCRIBE": escribe, "SitePDF": site_pdf}
 
 
 def sources(codes):
@@ -248,7 +407,7 @@ def sources(codes):
     AgendaCenter in MeetingsOther, e.g. Louisa's Electoral Board (phase 5)."""
     q = """SELECT LocalityCode, LocalityName, Website, MeetingsPlatform, MeetingsUrl, MeetingsGovLatest, MeetingsOther
            FROM boards.SourceInventory
-           WHERE (MeetingsPlatform IN ('AgendaCenter', 'CivicClerk', 'eSCRIBE')
+           WHERE (MeetingsPlatform IN ('AgendaCenter', 'CivicClerk', 'eSCRIBE', 'SitePDF')
                   AND (MeetingsGovLatest IS NULL OR MeetingsGovLatest >= '2026-01-01'))
               OR (MeetingsOther LIKE '%AgendaCenter%' AND ISNULL(MeetingsPlatform, '') <> 'AgendaCenter'
                   AND Website IS NOT NULL)
