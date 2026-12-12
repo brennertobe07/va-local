@@ -117,6 +117,8 @@ meeting-platform inventory.
   locality brief (dropdown or click): top categories with "also major in N other localities", local business, shared
   items, coming up, board seats open (names left out). Link: `local.vadems.org/#issues/<Locality Name>`.
 - Trends ("rising this month") are not shown until about two months of files are tagged.
+- Feeds the Recruiter's "Local issues" tab and report section (its DECISIONS #31): last 90 days and 60 ahead per
+  locality, merged the same way, with a link back to the locality's brief here.
 
 ## Page (phase 4)
 
