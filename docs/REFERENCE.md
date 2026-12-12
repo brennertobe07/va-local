@@ -18,7 +18,7 @@ meeting-platform inventory.
 | `docs/PLAN.md` | Phases and status |
 | `docs/REFERENCE.md` | This file |
 | `sql/01_create_meet_tables.sql` | `meet.Meeting`, `meet.Document`, `meet.Appointment` (phase 5), `meet.Issue` (phase 6) (re-runnable) |
-| `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk and eSCRIBE; dry run by default, `--commit` writes |
+| `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk, eSCRIBE and SitePDF listing pages; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue` |
 | `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; no API calls |
@@ -57,6 +57,20 @@ meeting-platform inventory.
   Agenda = the PDF, else the HTML agenda page. Minutes sit under AdditionalDocuments, picked by title ("minutes",
   "MIN 11-10-26"); Word files and the rest are Other. SourceId = meeting GUID. First load: 48 meetings, 88 documents.
   Loudoun lists eSCRIBE in `MeetingsOther` but has no known eSCRIBE URL (pub-loudoun 404s), so it is not read.
+- **SitePDF (2026-12-12):** `site_pdf()` reads the locality's own listing page(s) (`MeetingsUrl`, ' | ' between
+  pages): a link counts when its text, file name or table row says agenda / minutes / packet (or the page is a minutes
+  page) and carries a date, which is the meeting date. Notices, applicant calls and speaker lists are skipped. Body =
+  nearest heading above the link that names a body, else from the page URL (Planning / Electoral / ...), else the
+  governing body. Same body + date = one meeting; SourceId = `<date>|<body>`. A packet stands in as the Agenda when there
+  is none (fetch_docs reads Agenda and Minutes only). `<base href>` is honored (Revize sites: Buckingham, Carroll).
+  Fairfax: the listing pages (2026 + 2027) link meeting pages, not files, so pages whose URL carries a date in the window
+  are followed (at most 25); body from the URL (each committee its own meeting); Final Board Package = Agenda, Board
+  Summary = Minutes. Arlington: meetings portal; `DownloadFile` links are rewritten to `DownloadFileBytes` (the first is
+  a "please wait" page). 16 localities: Amelia, Arlington, Bland, Brunswick, Buckingham, Buena Vista, Carroll,
+  Covington, Fairfax, Lee, Lunenburg, Nottoway, Prince Edward, Smyth, Sussex, Tazewell. Not usable (va-boards sql/05):
+  Alexandria, Bath, Buchanan, Galax, Greensville, King & Queen, Richmond County (NotFound), Northampton (BoardDocs);
+  Stafford is CivicClerk (tenant staffordcova). Bland's files are scanned (NoText). First load: 199 meetings incl.
+  Stafford, 227 files analyzed, $0.24.
 - Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
   2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
   `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange (CivicClerk main) and Bristol, Chesapeake, Falls
