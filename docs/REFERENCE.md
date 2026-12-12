@@ -17,13 +17,13 @@ meeting-platform inventory.
 | `CLAUDE.md` | Index and rules |
 | `docs/PLAN.md` | Phases and status |
 | `docs/REFERENCE.md` | This file |
-| `sql/01_create_meet_tables.sql` | `meet.Meeting` and `meet.Document` (re-runnable) |
+| `sql/01_create_meet_tables.sql` | `meet.Meeting`, `meet.Document`, `meet.Appointment` (phase 5), `meet.Issue` (phase 6) (re-runnable) |
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk and eSCRIBE; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` |
-| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment` |
-| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); no API calls |
-| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> analyze -> analyze `--appointments` (a failure there continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
-| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` filled by render.py) |
+| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue` |
+| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; no API calls |
+| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> analyze -> analyze `--appointments` -> analyze `--issues` (a failure in either continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
+| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` filled by render.py) |
 | `index.html` | Rendered page at the repo root, served by GitHub Pages |
 | `CNAME` | `local.vadems.org` |
 | `data/docs/<code>/<DocumentId>.pdf/.html` | Downloaded files (gitignored) |
@@ -37,6 +37,7 @@ meeting-platform inventory.
 | `meet.Meeting` | one meeting | unique on (LocalityCode, Platform, SourceId). `BodyGroup` Governing / Electoral / Planning / School / Other from name rules in `collect.py`. `Cancelled` when the title says so. FirstSeen / LastSeen per run. |
 | `meet.Document` | one file of a meeting | DocType Agenda / Minutes / Packet / Other; unique on (MeetingId, DocType, Url). Text columns filled in phase 2, Summary / Flags / AnalyzedOn in phase 3; AppointmentsOn in phase 5. |
 | `meet.Appointment` | one board-seat action stated in a file | Board, Action (Vacancy / TermEnding / Pending / Appointed / Reappointed / Resigned), PersonName, District, TermEnd (as written), Detail; from `analyze.py --appointments`. |
+| `meet.Issue` | one local issue tagged in a file | Rank (1-5), Category (analyze.py `ISSUE_CATS`), Label (4-12 words, specific), Stage (Public hearing / Vote / Decided / Discussion / Presentation), Major; from `analyze.py --issues`; `Document.IssuesOn` marks a file done. Delete a document's Issue and Appointment rows before the document. |
 
 ## Sources (phase 1)
 
@@ -96,15 +97,34 @@ meeting-platform inventory.
   Board of Equalization 12.
 - Rough edges: the same seat appears once per file (agenda and minutes, or an agenda posted twice); a few ex officio
   staff seats slip in (County Administrator to the DSS board, a Fire Division Chief to LEPC). In the daily run since 2026-12-11 (after analyze; feeds the Recruiter's Board openings on its Sunday build).
-- For the Recruiter's "Board openings" list (step 2, not built).
+- Feeds the Recruiter's "Board openings" (its DECISIONS #30) and va-boards `collect_meetings.py` (named appointees).
+
+## Issues (phase 6)
+
+- `analyze.py --issues` tags every analyzed file (non-empty Summary) whose `IssuesOn` is NULL, no date limit: up to 5
+  issues from the same first 12,000 chars as the summary. Categories in `ISSUE_CATS` (18, incl. Data centers, Energy,
+  Housing, Cannabis, Government operations, Other); the prompt only allows Data centers when the text says so, puts
+  settlements under Health and human services and never marks a closed session major. `--redo` replaces a file's rows.
+- First run 2026-12-11: 296 files, 893 issues, $0.12. Most localities: Development and rezoning 33, Taxes and budget 29,
+  Economic development 29; Data centers 9, Cannabis 9. A routine board appointment still slips in now and then (never
+  major).
+- render.py: near-identical labels in one locality + category are merged (joint agendas repeat items; newest kept);
+  `shared` = other localities with a similar label (3+ distinctive words in common, generic words like rezoning / acres
+  ignored); shared items are grouped (connected components) and groups in 3+ localities are listed.
+- Page Issues view: Across Virginia (bars per category: localities any / with a major item, two newest major items),
+  up to 3 spotlights (specific categories, not the broad ones, with major items in 3+ localities, most first), Shared
+  across localities, Only here (major, not shared, local categories or ones major in 5 or fewer localities), and a
+  locality brief (dropdown or click): top categories with "also major in N other localities", local business, shared
+  items, coming up, board seats open (names left out). Link: `local.vadems.org/#issues/<Locality Name>`.
+- Trends ("rising this month") are not shown until about two months of files are tagged.
 
 ## Page (phase 4)
 
-- Views: Coming up (today on, ascending) / Past 30 days. Filters: topic flag, body group (default Governing +
+- Meetings | Issues switch (Issues: see phase 6). Meetings views: Coming up (today on, ascending) / Past 30 days. Filters: topic flag, body group (default Governing +
   Electoral + Planning + School; Other hidden), locality, text search.
 - Elections rail: Electoral board meetings plus items flagged `elections` from the four main groups (not Other: those
   are mostly boards electing officers). 8 nearest to today; 3 on phones.
-- Published 2026-12-11 to GitHub Pages (local.vadems.org once the Cloudflare CNAME exists). First daily run by hand:
+- Published 2026-12-11 to GitHub Pages; local.vadems.org live since the Cloudflare CNAME (proxied) was added that evening. First daily run by hand:
   1.5 min, 262 meetings re-read, 0 locality errors, 394 meetings on the page.
 
 ## Daily run
@@ -127,6 +147,8 @@ python pipeline\collect.py --locality 199 109   # subset
 python pipeline\collect.py --offline --commit   # write what today's run saved
 python pipeline\fetch_docs.py                   # new agenda/minutes files -> text
 python pipeline\analyze.py                      # new text -> summary + flags (~1 API call per file)
+python pipeline\analyze.py --appointments       # flagged files -> meet.Appointment
+python pipeline\analyze.py --issues             # analyzed files -> meet.Issue
 python pipeline\render.py                       # -> index.html (--min-meetings N guard)
 run_daily.bat                                   # all of the above + push (call by full path; CRLF line endings)
 ```
