@@ -85,3 +85,31 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Appointment_Locality')
     CREATE INDEX IX_Appointment_Locality ON meet.Appointment (LocalityCode, Action);
 GO
+
+-- phase 6 (2026-12-11): local issues tagged on each analyzed agenda / minutes (analyze.py --issues). Up to 5 per file.
+-- Feeds the page's Issues view (across Virginia, spotlights, only here, locality brief) and later the Recruiter.
+-- The category list lives in analyze.py (ISSUE_CATS), so it can change without a schema change.
+IF COL_LENGTH('meet.Document', 'IssuesOn') IS NULL
+    ALTER TABLE meet.Document ADD IssuesOn DATETIME2(0) NULL;         -- tagging done (even when it found none)
+GO
+
+IF OBJECT_ID('meet.Issue') IS NULL
+CREATE TABLE meet.Issue (
+    IssueId       INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    DocumentId    INT            NOT NULL REFERENCES meet.Document (DocumentId),
+    LocalityCode  VARCHAR(3)     NOT NULL,
+    Rank          TINYINT        NOT NULL,              -- 1 = most significant in the file
+    Category      VARCHAR(40)    NOT NULL,              -- from analyze.py ISSUE_CATS (Data centers, Housing, ...)
+    Label         NVARCHAR(200)  NOT NULL,              -- 4-12 words, specific: project, place, size, dollars
+    Stage         VARCHAR(20)    NOT NULL,              -- Public hearing / Vote / Decided / Discussion / Presentation
+    Major         BIT            NOT NULL,              -- public hearing, large or contested item, or new policy
+    ExtractedOn   DATETIME2(0)   NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Issue_Locality')
+    CREATE INDEX IX_Issue_Locality ON meet.Issue (LocalityCode, Category);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Issue_Category')
+    CREATE INDEX IX_Issue_Category ON meet.Issue (Category, Major);
+GO
