@@ -140,6 +140,9 @@ class Fetcher:
 # ---------------------------------------------------------------- Agenda Center (CivicPlus)
 def agenda_center(src, f, lo, hi):
     base = src["Website"].rstrip("/")
+    if src["MeetingsUrl"]:   # links resolve against the Agenda Center's own site (Franklin City moved to franklinva.gov)
+        u = urlparse(src["MeetingsUrl"])
+        base = f"{u.scheme}://{u.netloc}"
     html = f.get(src["MeetingsUrl"] or base + "/AgendaCenter")
     if html is None:
         return []
