@@ -71,6 +71,9 @@ meeting-platform inventory.
   Alexandria, Bath, Buchanan, Galax, Greensville, King & Queen, Richmond County (NotFound), Northampton (BoardDocs);
   Stafford is CivicClerk (tenant staffordcova). Bland's files are scanned (NoText). First load: 199 meetings incl.
   Stafford, 227 files analyzed, $0.24.
+  Henrico added 2026-12-13 (17 SitePDF localities): `henrico.gov/supervisors/supervisors-agenda-o-gram/` lists the
+  Board of Supervisors agenda, Agend-O-Gram summary and regular/special minutes PDFs (video stays on Swagit); parsed
+  with no code change. Board of Supervisors only (Planning Commission not on that page).
 - **NotFound re-survey (2026-12-12):** the first inventory crawl missed Agenda Center pages that homepages don't link
   (try `<Website>/AgendaCenter` on any CivicPlus site) and CivicClerk embeds (`clerkEmbedProps = {"tenant": ...}` in the
   page). Added: Craig, Northumberland, Shenandoah, Petersburg (City Council stopped posting there in March 2024; other
