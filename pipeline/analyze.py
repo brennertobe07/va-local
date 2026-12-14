@@ -1,6 +1,6 @@
 """VA Local, phase 3: a short summary and topic flags for each fetched agenda / minutes file.
 
-Picks meet.Document rows with text (FetchStatus OK, HTML or Sparse) that have not been analyzed yet, for meetings
+Picks meet.Document rows with text (FetchStatus OK, HTML, Sparse or OCR) that have not been analyzed yet, for meetings
 from --days-back days ago onward (default 30). Sends the first HEAD_CHARS characters of each file: many Agenda
 Center "agendas" are whole packets, and the agenda itself is at the front. One API call per file, JSON back
 (summary + flags), written to Summary / Flags / AnalyzedOn. Token use and estimated cost go to logs\\usage.log.
@@ -274,7 +274,7 @@ def extract_appts(client, r):
             f"<document>\n{appt_text(r.DocText)}\n</document>")
     try:
         resp = client.messages.create(
-            model=MODEL, max_tokens=4096, system=APPT_SYSTEM,
+            model=MODEL, max_tokens=16000, system=APPT_SYSTEM,   # annual reorganization minutes list dozens of seats
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": APPT_SCHEMA}},
             messages=[{"role": "user", "content": user}])
     except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
@@ -337,7 +337,7 @@ def todo(days_back, codes, limit, redo):
             FROM meet.Document d
             JOIN meet.Meeting m ON m.MeetingId = d.MeetingId
             JOIN boards.SourceInventory s ON s.LocalityCode = m.LocalityCode
-            WHERE d.FetchStatus IN ('OK', 'HTML', 'Sparse')
+            WHERE d.FetchStatus IN ('OK', 'HTML', 'Sparse', 'OCR')
               AND m.MeetingDate >= DATEADD(day, -{int(days_back)}, CAST(GETDATE() AS date))
               AND (d.AnalyzedOn IS NULL OR ? = 1)
             ORDER BY m.LocalityCode, m.MeetingDate DESC"""

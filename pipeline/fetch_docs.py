@@ -7,6 +7,11 @@ parallel. Files are saved to data\\docs\\<code>\\<DocumentId>.pdf (gitignored); 
     python pipeline\\fetch_docs.py                      # fetch + extract + write
     python pipeline\\fetch_docs.py --locality 199 --limit 3
     python pipeline\\fetch_docs.py --offline            # re-extract saved files only (no requests)
+    python pipeline\\fetch_docs.py --ocr                # scanned files (NoText): Claude Haiku reads the saved PDF
+
+--ocr: a file with no text layer (FetchStatus NoText) is a scan. Its saved PDF (first OCR_PAGES pages) goes to Claude
+Haiku 5.5 as a PDF document, which returns a plain transcription; that becomes DocText with FetchStatus 'OCR', and
+analyze.py treats it like any other text. No request to the locality's site. About $0.01 a file.
 """
 import argparse, io, os, re, sys
 from collections import defaultdict
@@ -14,13 +19,19 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from bs4 import BeautifulSoup
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import collect  # noqa: E402
 
 DOCS = os.path.join(collect.ROOT, "data", "docs")
 MAX_CHARS = 200_000          # a long minutes file is ~60k; anything past this is an attached packet
+OCR_MODEL = "claude-haiku-5-5"
+OCR_PAGES = 20               # analyze reads the first 12k chars of an agenda: 20 pages is plenty, and caps the cost
+OCR_SYSTEM = ("You transcribe scanned local-government meeting documents (agendas and minutes). Return the document's "
+              "text in reading order as plain text: keep headings, item numbers, names, motions and vote counts. "
+              "Mark unreadable words as [illegible]. Leave out page headers or footers repeated on every page. No "
+              "commentary, no summary, no markdown.")
 
 
 def extract(data):
@@ -104,6 +115,84 @@ def run_locality(code, rows, offline):
     return code, out, f.requests
 
 
+def ocr_todo(days_back, codes, limit):
+    q = f"""SELECT d.DocumentId, d.DocType, m.LocalityCode
+            FROM meet.Document d JOIN meet.Meeting m ON m.MeetingId = d.MeetingId
+            WHERE d.FetchStatus = 'NoText'
+              AND m.MeetingDate >= DATEADD(day, -{int(days_back)}, CAST(GETDATE() AS date))
+            ORDER BY m.LocalityCode, m.MeetingDate DESC"""
+    with collect.cn() as c:
+        rows = c.cursor().execute(q).fetchall()
+    out, per = [], defaultdict(int)
+    for r in rows:
+        path = os.path.join(DOCS, r.LocalityCode, f"{r.DocumentId}.pdf")
+        if (not codes or r.LocalityCode in codes) and os.path.exists(path) and (not limit or per[r.LocalityCode] < limit):
+            per[r.LocalityCode] += 1
+            out.append((r, path))
+    return out
+
+
+def first_pages(path, n):
+    """The PDF itself, or its first n pages as a new PDF; and the page count sent."""
+    reader = PdfReader(path)
+    if len(reader.pages) <= n:
+        return open(path, "rb").read(), len(reader.pages)
+    w = PdfWriter()
+    for page in reader.pages[:n]:
+        w.add_page(page)
+    buf = io.BytesIO()
+    w.write(buf)
+    return buf.getvalue(), n
+
+
+def ocr_one(client, r, path):
+    import anthropic, base64
+    try:
+        data, pages = first_pages(path, OCR_PAGES)
+        with client.messages.stream(
+                model=OCR_MODEL, max_tokens=32000, system=OCR_SYSTEM,
+                output_config={"effort": "low"},
+                messages=[{"role": "user", "content": [
+                    {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                    "data": base64.b64encode(data).decode("ascii")}},
+                    {"type": "text", "text": f"Transcribe this {r.DocType.lower()} file."}]}]) as stream:
+            resp = stream.get_final_message()
+    except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+        return r, None, f"API {type(e).__name__}: {str(e)[:120]}", 0, 0
+    except Exception as e:
+        return r, None, f"{type(e).__name__}: {str(e)[:120]}", 0, 0
+    if resp.stop_reason not in ("end_turn", "max_tokens"):
+        return r, None, f"stop_reason {resp.stop_reason}", resp.usage.input_tokens, resp.usage.output_tokens
+    text = "".join(b.text for b in resp.content if b.type == "text").strip()
+    if resp.stop_reason == "max_tokens":
+        text += "\n[transcription cut off]"
+    return r, text, None, resp.usage.input_tokens, resp.usage.output_tokens
+
+
+def run_ocr(days_back, codes, limit):
+    import anthropic
+    work = ocr_todo(days_back, codes, limit)
+    print(f"{len(work)} scanned files to transcribe with {OCR_MODEL}", flush=True)
+    if not work:
+        return
+    client = anthropic.Anthropic()
+    tin = tout = done = 0
+    with ThreadPoolExecutor(4) as ex, collect.cn() as c:
+        cur = c.cursor()
+        for r, text, err, i, o in ex.map(lambda w: ocr_one(client, *w), work):
+            tin += i; tout += o
+            if err or not text or len(text) < 200:
+                print(f"  {r.LocalityCode} doc {r.DocumentId}: {err or 'little or no text read'}", flush=True)
+                continue
+            cur.execute("""UPDATE meet.Document SET FetchStatus = 'OCR', FetchedOn = ?, TextChars = ?, DocText = ?
+                           WHERE DocumentId = ? AND FetchStatus = 'NoText'""",
+                        datetime.now().strftime("%Y-%m-%d %H:%M:%S"), len(text), text[:MAX_CHARS], r.DocumentId)
+            c.commit()
+            done += 1
+    cost = tin / 1e6 * 0.10 + tout / 1e6 * 0.50          # Haiku 5.5, prompts under 100K tokens
+    print(f"\n{done} of {len(work)} transcribed; tokens in {tin:,} / out {tout:,}; est ${cost:.4f}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--locality", nargs="*", default=[])
@@ -111,7 +200,10 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="at most N files per locality (testing)")
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--retry-notpdf", action="store_true", help="fetch NotPDF files again (HTML agendas)")
+    ap.add_argument("--ocr", action="store_true", help="transcribe scanned (NoText) files with Claude Haiku")
     a = ap.parse_args()
+    if a.ocr:
+        return run_ocr(a.days_back, set(a.locality), a.limit)
     by = todo(a.days_back, set(a.locality), a.limit, a.retry_notpdf)
     print(f"{sum(len(v) for v in by.values())} files across {len(by)} localities", flush=True)
     tally = defaultdict(int)

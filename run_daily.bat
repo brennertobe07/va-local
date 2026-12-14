@@ -1,5 +1,5 @@
 @echo off
-REM VA Local daily run: collect -> fetch_docs -> analyze -> appointments -> issues -> render -> push index.html to GitHub Pages.
+REM VA Local daily run: collect -> fetch_docs -> ocr -> analyze -> appointments -> issues -> render -> push index.html to GitHub Pages.
 REM Scheduled task "VA Local Daily" (6:45 AM). Log: logs\run_YYYY-MM-DD.log (gitignored).
 REM Publishes only if collect and render succeed and index.html changed.
 setlocal
@@ -19,6 +19,10 @@ if errorlevel 1 (echo collect FAILED - not publishing >> %LOG% & exit /b 1)
 echo --- fetch_docs >> %LOG%
 %PY% pipeline\fetch_docs.py >> %LOG% 2>&1
 if errorlevel 1 echo fetch_docs failed - continuing with what is there >> %LOG%
+
+echo --- ocr (scanned files) >> %LOG%
+%PY% pipeline\fetch_docs.py --ocr >> %LOG% 2>&1
+if errorlevel 1 echo ocr failed - continuing >> %LOG%
 
 echo --- analyze >> %LOG%
 %PY% pipeline\analyze.py >> %LOG% 2>&1
