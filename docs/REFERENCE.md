@@ -19,8 +19,8 @@ meeting-platform inventory.
 | `docs/REFERENCE.md` | This file |
 | `sql/01_create_meet_tables.sql` | `meet.Meeting`, `meet.Document`, `meet.Appointment` (phase 5), `meet.Issue` (phase 6) (re-runnable) |
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk, eSCRIBE and SitePDF listing pages; dry run by default, `--commit` writes |
-| `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` `--ocr`: scanned files (NoText) go to Claude Haiku 5.5 as a PDF document (first 20 pages, saved copy, no site request) for a plain transcription -> DocText, FetchStatus `OCR` (about $0.004 a file). |
-| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (Claude Haiku 5.5, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue` Reads OCR text too; `--appointments` max_tokens 16,000 (Fairfax's monthly board appointment lists run to ~100 rows). |
+| `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` `--ocr`: scanned files (NoText) go to the model (`OCR_MODEL`) as a PDF document (first 20 pages, saved copy, no site request) for a plain transcription -> DocText, FetchStatus `OCR` (about $0.004 a file). |
+| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (model set in `MODEL`, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue` Reads OCR text too; `--appointments` max_tokens 16,000 (Fairfax's monthly board appointment lists run to ~100 rows). |
 | `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; no API calls |
 | `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` (a failure in either continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
 | `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` filled by render.py) |
@@ -100,7 +100,7 @@ meeting-platform inventory.
 
 ## Documents (phase 2)
 
-- `FetchStatus`: OK / HTML / Sparse (< 150 chars a page, mostly scanned) / NoText (scanned; `--ocr` turns it into OCR) / OCR (transcribed by Haiku) / NotPDF / Robots /
+- `FetchStatus`: OK / HTML / Sparse (< 150 chars a page, mostly scanned) / NoText (scanned; `--ocr` turns it into OCR) / OCR (auto-transcribed) / NotPDF / Robots /
   HTTP nnn / Error. HTTP 5xx and Error are retried on the next run.
 - Text capped at 200,000 chars. **Many Agenda Center "agenda" files are the whole packet** (Botetourt BOS 343 pages,
   Halifax 298): the agenda itself is the first few pages. Phase 3 should read only the start of each file.
@@ -108,7 +108,7 @@ meeting-platform inventory.
 
 ## Summaries (phase 3)
 
-- One API call per file: `claude-haiku-5-5`, effort low, structured JSON output `{summary, flags}`. Input is the first
+- One API call per file: model from `MODEL` in `analyze.py`, effort low, structured JSON output `{summary, flags}`. Input is the first
   12,000 chars (`HEAD_CHARS`) plus locality, body, date and doc type. Picks FetchStatus OK / HTML / Sparse with
   `AnalyzedOn` NULL, meetings from 30 days back.
 - `Summary`: 2-3 factual sentences, usually 250-450 chars. `Flags`: comma list in fixed order from elections, budget,
@@ -118,12 +118,12 @@ meeting-platform inventory.
 - Known rough edges: "appointments" fires on some staff/personnel items; "elections" on a board electing its chair;
   some bodies post the same agenda twice (dedupe on the page, phase 4); King George HTML page 365 extracted as
   site navigation (empty summary).
-- `ANTHROPIC_API_KEY` from the environment, as in VA Pulse.
+- API key from the environment, as in VA Pulse.
 
 ## Appointments (phase 5)
 
 - `analyze.py --appointments` reads every file flagged "appointments" whose `AppointmentsOn` is NULL (no date limit) and
-  asks Haiku for one row per board-seat action the text states. Staff hiring, a board electing its own officers and
+  asks the model for one row per board-seat action the text states. Staff hiring, a board electing its own officers and
   elected offices are excluded; a closed session on appointments to a named board counts as Pending. Long files: the
   first 4,000 chars plus windows around appointment words, up to 40,000. `--redo` replaces a file's rows.
 - First run 2026-12-11: 71 files, $0.05; 220 rows from 50 files in 30 localities (21 files had none). Pending 83,

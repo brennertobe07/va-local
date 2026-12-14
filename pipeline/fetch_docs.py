@@ -7,10 +7,10 @@ parallel. Files are saved to data\\docs\\<code>\\<DocumentId>.pdf (gitignored); 
     python pipeline\\fetch_docs.py                      # fetch + extract + write
     python pipeline\\fetch_docs.py --locality 199 --limit 3
     python pipeline\\fetch_docs.py --offline            # re-extract saved files only (no requests)
-    python pipeline\\fetch_docs.py --ocr                # scanned files (NoText): Claude Haiku reads the saved PDF
+    python pipeline\\fetch_docs.py --ocr                # scanned files (NoText): the model reads the saved PDF
 
---ocr: a file with no text layer (FetchStatus NoText) is a scan. Its saved PDF (first OCR_PAGES pages) goes to Claude
-Haiku 5.5 as a PDF document, which returns a plain transcription; that becomes DocText with FetchStatus 'OCR', and
+--ocr: a file with no text layer (FetchStatus NoText) is a scan. Its saved PDF (first OCR_PAGES pages) goes to
+OCR_MODEL as a PDF document, which returns a plain transcription; that becomes DocText with FetchStatus 'OCR', and
 analyze.py treats it like any other text. No request to the locality's site. About $0.01 a file.
 """
 import argparse, io, os, re, sys
@@ -189,7 +189,7 @@ def run_ocr(days_back, codes, limit):
                         datetime.now().strftime("%Y-%m-%d %H:%M:%S"), len(text), text[:MAX_CHARS], r.DocumentId)
             c.commit()
             done += 1
-    cost = tin / 1e6 * 0.10 + tout / 1e6 * 0.50          # Haiku 5.5, prompts under 100K tokens
+    cost = tin / 1e6 * 0.10 + tout / 1e6 * 0.50          # OCR_MODEL pricing, prompts under 100K tokens
     print(f"\n{done} of {len(work)} transcribed; tokens in {tin:,} / out {tout:,}; est ${cost:.4f}")
 
 
@@ -200,7 +200,7 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="at most N files per locality (testing)")
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--retry-notpdf", action="store_true", help="fetch NotPDF files again (HTML agendas)")
-    ap.add_argument("--ocr", action="store_true", help="transcribe scanned (NoText) files with Claude Haiku")
+    ap.add_argument("--ocr", action="store_true", help="transcribe scanned (NoText) files")
     a = ap.parse_args()
     if a.ocr:
         return run_ocr(a.days_back, set(a.locality), a.limit)
