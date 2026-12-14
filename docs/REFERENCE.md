@@ -83,6 +83,7 @@ meeting-platform inventory.
   boards current), Poquoson (Agenda Center); Amherst, Danville, King William (CivicClerk). Portsmouth runs the older
   CivicClerk V8 (no `/v1/Events` API, 404) and is not read. A new locality's backlog needs a hand run with
   `--days-back 90` (collect, fetch_docs, analyze); the daily run looks back 14 / 30 days.
+  History back to mid-June 2026 was loaded with `--days-back 180` (2026-12-14); the page and Issues view still show 90 days.
 - **DocumentCenter + Error re-check (2026-12-12):** Mathews, Spotsylvania, Martinsville embed CivicClerk on their
   meeting pages (read as CivicClerk). CivicPlus Document Center folders load their file lists from
   `/Admin/DocumentCenter/Folder/GetDocumentsForAFolder`, which robots.txt disallows, and the files are not in the
