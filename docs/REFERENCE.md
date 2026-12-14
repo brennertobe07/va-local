@@ -74,6 +74,9 @@ meeting-platform inventory.
   Henrico added 2026-12-13 (17 SitePDF localities): `henrico.gov/supervisors/supervisors-agenda-o-gram/` lists the
   Board of Supervisors agenda, Agend-O-Gram summary and regular/special minutes PDFs (video stays on Swagit); parsed
   with no code change. Board of Supervisors only (Planning Commission not on that page).
+  Southampton added 2026-12-13 (18): `bos_meeting_minutes_2026.php`, minutes only (about a month behind). Its agendas
+  sit on per-meeting pages split into one PDF per item, which the reader doesn't join. The listing page is yearly: add
+  the 2027 page in va-boards sql/05 when the county posts it.
 - **NotFound re-survey (2026-12-12):** the first inventory crawl missed Agenda Center pages that homepages don't link
   (try `<Website>/AgendaCenter` on any CivicPlus site) and CivicClerk embeds (`clerkEmbedProps = {"tenant": ...}` in the
   page). Added: Craig, Northumberland, Shenandoah, Petersburg (City Council stopped posting there in March 2024; other
