@@ -7,13 +7,14 @@
 <style>
 /* Sibling of VA Pulse: the public-notices column of a small-town paper. Paper #fafaf7, ink, Times masthead,
    Helvetica labels, red for elections. Docket by date, side rail for electoral business. */
-:root{color-scheme:light;--bg:#fafaf7;--card:#fff;--ink:#111;--mute:#666;--rule:#e5e5e5;--link:#0a2540;--red:#b91c1c;--redbg:#fdecea}
+:root{color-scheme:light;--bg:#fafaf7;--card:#fff;--ink:#111;--mute:#666;--rule:#e5e5e5;--link:#0b3253;--navy:#0b3253;--blue:#01a8df;--red:#b91c1c;--redbg:#fdecea}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Times New Roman",Times,Georgia,serif;overflow-x:clip}
-a{color:var(--link);text-decoration:none}a:hover{color:var(--red);text-decoration:underline}a:visited{color:#4a1d6e}
+body{margin:0;border-top:6px solid var(--navy);box-shadow:inset 0 3px 0 var(--blue);background:var(--bg);color:var(--ink);font:16px/1.45 "Times New Roman",Times,Georgia,serif;overflow-x:clip}
+a{color:var(--link);text-decoration:none}a:hover{color:var(--blue);text-decoration:underline}a:visited{color:#4a1d6e}
 .wrap{max-width:1240px;margin:0 auto;padding:18px max(4vw,14px) 56px}
-header{text-align:center;border-bottom:3px double var(--ink);padding-bottom:10px;margin-bottom:12px}
-h1{margin:0;font-weight:900;font-size:clamp(38px,7vw,56px);letter-spacing:-.02em;line-height:1}
+header{text-align:center;border-bottom:3px double var(--navy);padding-bottom:10px;margin-bottom:12px}
+.logo{display:block;height:44px;width:auto;margin:4px auto 8px}
+h1{margin:0;color:var(--navy);font-weight:900;font-size:clamp(38px,7vw,56px);letter-spacing:-.02em;line-height:1}
 .tag{font:700 13px/1.3 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:6px 0 2px}
 .date{font:600 13px "Helvetica Neue",Helvetica,Arial,sans-serif}
 .note{font:13px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);text-align:center;margin:0 auto 14px;max-width:760px}
@@ -21,7 +22,7 @@ h1{margin:0;font-weight:900;font-size:clamp(38px,7vw,56px);letter-spacing:-.02em
 .bar .lab{font-size:13px;color:var(--mute);margin:0 2px 0 6px}
 .grp{display:contents}
 button{font:600 14px "Helvetica Neue",Helvetica,Arial,sans-serif;min-height:40px;padding:0 13px;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:20px;cursor:pointer}
-button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--navy);color:#fff;border-color:var(--navy)}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 select,input{font:15px "Helvetica Neue",Helvetica,Arial,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:6px}
 input{width:min(220px,100%)}
@@ -41,11 +42,12 @@ input{width:min(220px,100%)}
 .sum{margin-top:6px;font-size:16px;line-height:1.45}
 .sum .src{font:600 12px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin-right:4px}
 @media(max-width:600px){.day{grid-template-columns:minmax(0,1fr);gap:6px}.dh small{display:inline;margin-left:8px}}
-aside h2{font:900 22px "Times New Roman",Times,serif;margin:0 0 4px;border-bottom:3px double var(--ink);padding-bottom:4px}
+aside h2{font:900 22px "Times New Roman",Times,serif;color:var(--navy);margin:0 0 4px;border-bottom:3px double var(--navy);padding-bottom:4px}
 aside p{font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:6px 0 10px}
 .w{background:var(--redbg);border-left:4px solid var(--red);padding:8px 10px;margin-bottom:8px;font:14px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif}
 .w b{display:block}.w span{display:block;color:#444;margin-top:3px;font-size:13px}
 .about{background:var(--card);border:1px solid var(--rule);padding:10px 12px;font:13px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif;margin-top:18px;color:#333}
+footer{border-top:1px solid var(--rule);margin-top:28px;padding-top:12px;text-align:center;font:13px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute)}footer a{font-weight:700}
 .empty{padding:24px 0;font:15px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute)}
 /* Issues view (phase 6) */
 .mode{display:flex;gap:8px;justify-content:center;margin:0 0 10px}
@@ -79,6 +81,7 @@ a.isrc{font:12px "Helvetica Neue",Helvetica,Arial,sans-serif;margin-left:4px;whi
 <body>
 <div class="wrap">
 <header>
+  <a href="https://vademocrats.org" aria-label="Virginia Democrats"><img class="logo" src="assets/vadems_logo.jpg" alt="Virginia Democrats"></a>
   <h1>VA Local</h1>
   <div class="tag">What Virginia's local boards posted: agendas and minutes</div>
   <div class="date" id="today"></div>
@@ -113,6 +116,7 @@ a.isrc{font:12px "Helvetica Neue",Helvetica,Arial,sans-serif;margin-left:4px;whi
     <div class="about" id="about"></div>
   </aside>
 </div>
+<footer>A project of the <a href="https://vademocrats.org">Democratic Party of Virginia</a> &middot; from public records the boards posted</footer>
 </div>
 <script>
 {

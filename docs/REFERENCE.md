@@ -24,6 +24,7 @@ meeting-platform inventory.
 | `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; no API calls |
 | `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` (a failure in either continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
 | `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` filled by render.py) |
+| `assets/vadems_logo.jpg` | VA Dems logo in the masthead (same file as VA Pulse). DPVA brand colors in the template: navy `#0b3253`, blue `#01a8df`; red stays for elections |
 | `index.html` | Rendered page at the repo root, served by GitHub Pages |
 | `CNAME` | `local.vadems.org` |
 | `data/docs/<code>/<DocumentId>.pdf/.html` | Downloaded files (gitignored) |
