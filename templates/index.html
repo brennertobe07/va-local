@@ -136,7 +136,7 @@ const allNew = ROWS.every(r => r.new >= TODAY);
 let view = "up", flag = "", bodies = "main", loc = "", q = "";
 
 document.getElementById("today").textContent = fmt(pd(TODAY), {weekday:"long", year:"numeric", month:"long", day:"numeric"});
-document.getElementById("note").textContent = `${META.meetings.toLocaleString()} meetings from ${META.localities} localities' public meeting sites, 30 days back and 60 ahead. Summaries are written by Claude from each posted file; open the document before quoting it.`;
+document.getElementById("note").textContent = `${META.meetings.toLocaleString()} meetings from ${META.localities} localities' public meeting sites, 30 days back and 60 ahead. Summaries and tags are auto-generated from each posted file; open the document before quoting it.`;
 document.getElementById("about").innerHTML = `<b>About</b><br>Read from CivicPlus Agenda Center, CivicClerk and eSCRIBE pages that localities publish. Other platforms (Granicus, Legistar, BoardDocs and more) are not read yet, so many localities are missing. Updated ${esc(META.built)}.`;
 
 const vEl = document.getElementById("view");
@@ -234,7 +234,7 @@ function statewide(items) {
   for (const i of items.filter(i => i.major && !i.shared && (LOCALISH.has(i.cat) || S.n(i.cat) <= 5)).sort((a,b) => b.date.localeCompare(a.date)))
     if ((only[i.loc] ||= []).length < 2) only[i.loc].push(i);
   return `<section><h2>Across Virginia <small>${items.length.toLocaleString()} issues in ${locs} localities</small></h2>
-    <p class="lede">Claude tags each agenda and minutes file with up to five issues. Grey: localities with the issue on an agenda; black: localities with a major item (a public hearing, a large or contested project, or a new local policy). The newest two major items are shown. Meetings from the last ${META.issueDays} days and ahead.</p>
+    <p class="lede">Each agenda and minutes file is auto-tagged with up to five issues. Grey: localities with the issue on an agenda; black: localities with a major item (a public hearing, a large or contested project, or a new local policy). The newest two major items are shown. Meetings from the last ${META.issueDays} days and ahead.</p>
     <table class="cats">${rows}</table></section>`
     + spots.map(c => spotlight(c, items)).join("")
     + (gl.length ? `<section><h2>Shared across localities <small>the same item in three or more places</small></h2><div class="grid">`
