@@ -239,14 +239,15 @@ function statewide(items) {
   const only = {};
   for (const i of items.filter(i => i.major && !i.shared && (LOCALISH.has(i.cat) || S.n(i.cat) <= 5)).sort((a,b) => b.date.localeCompare(a.date)))
     if ((only[i.loc] ||= []).length < 2) only[i.loc].push(i);
-  return `<section><h2>Across Virginia <small>${items.length.toLocaleString()} issues in ${locs} localities</small></h2>
+  const where = dist ? document.getElementById("dist").selectedOptions[0].textContent : "Virginia";
+  return `<section><h2>Across ${esc(where)} <small>${items.length.toLocaleString()} issues in ${locs} localities</small></h2>
     <p class="lede">Each agenda and minutes file is auto-tagged with up to five issues. Grey: localities with the issue on an agenda; black: localities with a major item (a public hearing, a large or contested project, or a new local policy). The newest two major items are shown. Meetings from the last ${META.issueDays} days and ahead.</p>
     <table class="cats">${rows}</table></section>`
     + spots.map(c => spotlight(c, items)).join("")
     + (gl.length ? `<section><h2>Shared across localities <small>the same item in three or more places</small></h2><div class="grid">`
       + gl.map(({g, locs}) => `<div class="card"><h4>${esc(g[0].label)}</h4><div class="locs">${esc(g[0].cat)} · ${locs.length} localities: ${locs.map(esc).join(", ")}</div></div>`).join("") + `</div></section>` : "")
     + `<section><h2>Only here <small>big local items that aren't a statewide pattern</small></h2>
-    <p class="lede">Major items not seen in other localities. These are the issues someone serving or running there would be expected to know.</p><div class="grid">`
+    <p class="lede">Major items not seen in other localities${dist ? " in the district" : ""}. These are the issues someone serving or running there would be expected to know.</p><div class="grid">`
     + Object.keys(only).sort().map(l => `<div class="card"><h4>${locBtn(l)}</h4><ul>${only[l].map(i => iLine(i,false)).join("")}</ul></div>`).join("") + `</div></section>`
     + `<p class="pick">Pick a locality above, or in the locality list, for its brief: top issues, what's coming up and board seats open.</p>`;
 }
@@ -270,7 +271,7 @@ function brief(l, all) {
     + (shared.length ? `<div class="topic"><h4>Also on other localities' agendas</h4><ul>${shared.map(i => iLine(i,false)).join("")}</ul></div>` : "")
     + `</div><aside style="display:block"><div class="box"><h4>Coming up</h4><ul>${up.map(i => iLine(i,false)).join("") || "<li>No major items posted yet</li>"}</ul></div>`
     + `<div class="box"><h4>Board seats open or opening</h4>${seats.length ? `<ul>${seats.map(([b,n,st]) => `<li><b>${esc(b)}</b>: ${n} seat${n > 1 ? "s" : ""} (${st.map(esc).join(", ")})</li>`).join("")}</ul>` : "<p class=fine>None found in its agendas.</p>"}<p class="fine">From the same agendas. Check the board's page before applying.</p></div></aside></div></section>`
-    + `<p class="pick"><button data-loc="">Back to all of Virginia</button></p>`;
+    + `<p class="pick"><button data-loc="">Back to ${dist ? esc(document.getElementById("dist").selectedOptions[0].textContent) : "all of Virginia"}</button></p>`;
 }
 function drawIssues() {
   const items = ISSUES.filter(i => (!q || iTxt(i).includes(q)) && (!inDist || inDist.has(i.loc)));

@@ -191,6 +191,8 @@ meeting-platform inventory.
   voters there (`DIST_MIN`, drops address slivers), "(part)" when it also has voters elsewhere. A district limits the
   Meetings view, the Elections rail and the Issues view to its localities, hides other localities in the locality list,
   and shows a note naming its localities (part / not read yet). Meetings are for the whole locality, and the note says so.
+  In the Issues view the summary is headed with the district ("Across House District 84", 2026-12-15), its counts,
+  spotlights and Only here compare the district's localities, and a brief's back button returns to the district.
 - Elections rail (follows the district filter): Electoral board meetings plus items flagged `elections` from the four main groups (not Other: those
   are mostly boards electing officers). 8 nearest to today; 3 on phones.
 - Published 2026-12-11 to GitHub Pages; local.vadems.org live since the Cloudflare CNAME (proxied) was added that evening. First daily run by hand:
