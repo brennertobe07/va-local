@@ -91,6 +91,13 @@ meeting-platform inventory.
   sitemap, so Document Center is not read (Dickenson). Franklin City moved to franklinva.gov: `agenda_center()` now
   resolves links against `MeetingsUrl`'s host (falls back to `Website`); its City Council last posted there July 2026.
   Staunton 403s (Blocked); Fluvanna and Giles are unreachable from the VM (Error).
+- **Laserfiche + leftovers re-check (2026-12-14):** Salem was listed as Laserfiche with CivicClerk only in
+  `MeetingsOther`, so it was never read; switched to CivicClerk (76 localities). Backfill `--days-back 180`: 22 meetings,
+  50 documents, 33 files summarized, 15 appointment rows, 97 issues, about $0.03. Virginia Beach (`edocs.vbgov.com`) and
+  Pittsylvania (`weblink.pittgov.net`) run Laserfiche WebLink with no robots.txt; WebLink 11 is an Angular app over
+  JSON calls, so it needs a new reader (not built). Norton's Agenda Center is empty and its WebLink needs a login; Surry's
+  Agenda Center stopped in 2023; Giles and Fluvanna still fail to connect. Lesson: check `MeetingsOther` for a platform
+  we already read.
 - Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
   2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
   `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange (CivicClerk main) and Bristol, Chesapeake, Falls
