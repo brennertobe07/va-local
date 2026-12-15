@@ -21,8 +21,9 @@ meeting-platform inventory.
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk, eSCRIBE and SitePDF listing pages; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` `--ocr`: scanned files (NoText) go to the model (`OCR_MODEL`) as a PDF document (first 20 pages, saved copy, no site request) for a plain transcription -> DocText, FetchStatus `OCR` (about $0.004 a file). |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (model set in `MODEL`, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue` Reads OCR text too; `--appointments` max_tokens 16,000 (Fairfax's monthly board appointment lists run to ~100 rows). |
-| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; district table from the voter file (`load_districts`, ~20 s); no API calls |
+| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; district lists from `meet.LocalityDistrict` (`load_districts`); no API calls |
 | `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` (a failure in either continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
+| `sql/02_locality_district.sql` | `meet.LocalityDistrict` (registered voters per locality x CD x SD x HD, ~320 rows, from the registrar's fields in `Voter.dbo.RVL`) and `meet.usp_LocalityDistrict_Refresh` (rebuilds only when RVL is newer than the last build: once after each monthly RVL load, ~1 min; else instant; `@Force = 1`). Read by render.py's district filter and the Recruiter app. |
 | `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` / `__DIST__` filled by render.py) |
 | `assets/vadems_logo.jpg` | VA Dems logo in the masthead (same file as VA Pulse). The template follows VA Pulse's look: logo masthead, letter-spaced caps tagline/date/labels, ink double rule, white cards with colored left edges; links navy `#0b3253`, hover blue `#01a8df`, red for elections |
 | `index.html` | Rendered page at the repo root, served by GitHub Pages |
@@ -184,8 +185,9 @@ meeting-platform inventory.
   Electoral + Planning + School; Other hidden), district, locality, text search.
 - **District filter (2026-12-14):** one dropdown, grouped Congressional / Senate / House Districts, listing only
   districts with a locality on the page. `render.py load_districts()` counts registered voters per locality and
-  district from the registrar's own fields in `Voter.dbo.RVL` (CONG_CODE_VALUE / STSENATE_CODE_VALUE /
-  STHOUSE_CODE_VALUE; current lines, refreshed by the monthly RVL load); a locality is in a district with 100+ of its
+  district from `meet.LocalityDistrict` (sql/02: built from the registrar's own fields in `Voter.dbo.RVL`,
+  CONG_CODE_VALUE / STSENATE_CODE_VALUE / STHOUSE_CODE_VALUE, current lines; render EXECs the refresh procedure first,
+  which rebuilds only after a new monthly RVL load); a locality is in a district with 100+ of its
   voters there (`DIST_MIN`, drops address slivers), "(part)" when it also has voters elsewhere. A district limits the
   Meetings view, the Elections rail and the Issues view to its localities, hides other localities in the locality list,
   and shows a note naming its localities (part / not read yet). Meetings are for the whole locality, and the note says so.

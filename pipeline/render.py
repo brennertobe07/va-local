@@ -154,22 +154,23 @@ DIST_MIN = 100   # voters a locality needs in a district to count as in it (drop
 
 
 def load_districts():
-    """{"CD 2": [[locality, part], ...], "SD 6": ..., "HD 100": ...} from the registrar's own district fields in the
-    voter file (Voter.dbo.RVL: CONG_CODE_VALUE / STSENATE_CODE_VALUE / STHOUSE_CODE_VALUE, current lines). A locality
-    is in a district when DIST_MIN or more of its registered voters are; part = 1 when it also has voters elsewhere."""
+    """{"CD 2": [[locality, part], ...], "SD 6": ..., "HD 100": ...} from meet.LocalityDistrict (registered voters per
+    locality x CD x SD x HD, built from the registrar's own district fields in Voter.dbo.RVL; sql/02_locality_district.sql).
+    The refresh procedure rebuilds it only after a new monthly RVL load. A locality is in a district when DIST_MIN or
+    more of its registered voters are; part = 1 when it also has voters elsewhere."""
     q = """WITH v AS (
-               SELECT r.LOCALITY_CODE, d.Kind, d.Num, COUNT(*) AS n
-               FROM Voter.dbo.RVL r
-               CROSS APPLY (VALUES ('CD', r.CONG_CODE_VALUE), ('SD', r.STSENATE_CODE_VALUE),
-                                   ('HD', r.STHOUSE_CODE_VALUE)) d(Kind, Num)
-               WHERE ISNUMERIC(d.Num) = 1
-               GROUP BY r.LOCALITY_CODE, d.Kind, d.Num)
-           SELECT v.Kind, CAST(v.Num AS int) AS Num, v.LOCALITY_CODE AS Code, s.LocalityName, v.n,
-                  SUM(v.n) OVER (PARTITION BY v.LOCALITY_CODE, v.Kind) AS tot
-           FROM v JOIN boards.SourceInventory s ON s.LocalityCode = v.LOCALITY_CODE
-           WHERE v.n >= ?"""
+               SELECT LocalityCode, d.Kind, d.Num, SUM(Voters) AS n
+               FROM meet.LocalityDistrict
+               CROSS APPLY (VALUES ('CD', CD), ('SD', SD), ('HD', HD)) d(Kind, Num)
+               GROUP BY LocalityCode, d.Kind, d.Num)
+           SELECT v.Kind, v.Num, v.LocalityCode AS Code, s.LocalityName, v.n,
+                  SUM(v.n) OVER (PARTITION BY v.LocalityCode, v.Kind) AS tot
+           FROM v JOIN boards.SourceInventory s ON s.LocalityCode = v.LocalityCode"""
     with collect.cn() as c:
-        rows = c.cursor().execute(q, DIST_MIN).fetchall()
+        cur = c.cursor()
+        cur.execute("EXEC meet.usp_LocalityDistrict_Refresh")
+        c.commit()
+        rows = [r for r in cur.execute(q).fetchall() if r.n >= DIST_MIN]
     out = defaultdict(list)
     for r in sorted(rows, key=lambda r: (r.Kind, r.Num, r.LocalityName)):
         out[f"{r.Kind} {r.Num}"].append([place(r.Code, r.LocalityName), 1 if r.n < r.tot - DIST_MIN else 0])
