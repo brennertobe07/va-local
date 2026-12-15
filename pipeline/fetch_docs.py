@@ -12,6 +12,10 @@ parallel. Files are saved to data\\docs\\<code>\\<DocumentId>.pdf (gitignored); 
 --ocr: a file with no text layer (FetchStatus NoText) is a scan. Its saved PDF (first OCR_PAGES pages) goes to
 OCR_MODEL as a PDF document, which returns a plain transcription; that becomes DocText with FetchStatus 'OCR', and
 analyze.py treats it like any other text. No request to the locality's site. About $0.01 a file.
+
+Laserfiche WebLink documents (DocView.aspx URLs, Virginia Beach) are scanned pages with the repository's own OCR text:
+the text is read one page at a time with the portal's GetTextHtmlForPage call (POST, robots + 10 s like every request),
+up to LF_PAGES pages (agenda files are whole packets, 300-600 pages). The text is saved as <DocumentId>.txt.
 """
 import argparse, io, os, re, sys
 from collections import defaultdict
@@ -28,6 +32,7 @@ DOCS = os.path.join(collect.ROOT, "data", "docs")
 MAX_CHARS = 200_000          # a long minutes file is ~60k; anything past this is an attached packet
 OCR_MODEL = "claude-haiku-5-5"
 OCR_PAGES = 20               # analyze reads the first 12k chars of an agenda: 20 pages is plenty, and caps the cost
+LF_PAGES = {"Agenda": 6, "Minutes": 15}   # analyze reads the first 12k chars (~4 pages); minutes run ~3k chars a page
 OCR_SYSTEM = ("You transcribe scanned local-government meeting documents (agendas and minutes). Return the document's "
               "text in reading order as plain text: keep headings, item numbers, names, motions and vote counts. "
               "Mark unreadable words as [illegible]. Leave out page headers or footers repeated on every page. No "
@@ -57,6 +62,22 @@ def html_text(data):
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()[:MAX_CHARS]
 
 
+def laserfiche_text(f, url, kind):
+    """(pages read, text) of a Laserfiche DocView document: page text until the document ends (the call answers 500
+    past the last page) or LF_PAGES."""
+    q = dict(p.split("=", 1) for p in url.split("?", 1)[1].split("&"))
+    call = url.split("DocView.aspx")[0] + "DocumentService.aspx/GetTextHtmlForPage"
+    parts = []
+    for n in range(1, LF_PAGES.get(kind, 6) + 1):
+        data = f.post_json(call, {"repoName": q["repo"], "documentId": int(q["id"]), "pageNum": n,
+                                  "showAnn": False, "searchUuid": ""})
+        if not data:
+            break
+        parts.append(((data.get("data") or {}).get("text") or "").replace("\x00", ""))
+    text = re.sub(r"[ \t]+", " ", "\n".join(parts))
+    return len(parts), re.sub(r"\n\s*\n+", "\n\n", text).strip()[:MAX_CHARS]
+
+
 def todo(days_back, codes, limit, retry_notpdf=False):
     q = f"""SELECT d.DocumentId, d.Url, d.DocType, m.LocalityCode
             FROM meet.Document d JOIN meet.Meeting m ON m.MeetingId = d.MeetingId
@@ -82,6 +103,19 @@ def run_locality(code, rows, offline):
     for r in rows:
         path = os.path.join(DOCS, code, f"{r.DocumentId}.pdf")
         try:
+            if "/DocView.aspx?" in r.Url:          # Laserfiche page text, not a file
+                txt = path[:-4] + ".txt"
+                if os.path.exists(txt):
+                    text, pages = open(txt, encoding="utf-8").read(), None
+                elif offline:
+                    continue
+                else:
+                    pages, text = laserfiche_text(f, r.Url, r.DocType)
+                    if pages:
+                        open(txt, "w", encoding="utf-8").write(text)
+                if pages == 0:
+                    out.append((r.DocumentId, "Error", None, None)); continue
+                out.append((r.DocumentId, "NoText" if len(text) < 200 else "OK", pages, text)); continue
             if os.path.exists(path):
                 status, data = 200, open(path, "rb").read()
             elif offline:

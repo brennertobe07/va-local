@@ -94,10 +94,26 @@ meeting-platform inventory.
 - **Laserfiche + leftovers re-check (2026-12-14):** Salem was listed as Laserfiche with CivicClerk only in
   `MeetingsOther`, so it was never read; switched to CivicClerk (76 localities). Backfill `--days-back 180`: 22 meetings,
   50 documents, 33 files summarized, 15 appointment rows, 97 issues, about $0.03. Virginia Beach (`edocs.vbgov.com`) and
-  Pittsylvania (`weblink.pittgov.net`) run Laserfiche WebLink with no robots.txt; WebLink 11 is an Angular app over
-  JSON calls, so it needs a new reader (not built). Norton's Agenda Center is empty and its WebLink needs a login; Surry's
+  Pittsylvania (`weblink.pittgov.net`) run Laserfiche WebLink with no robots.txt (reader built the same day, below). Norton's Agenda Center is empty and its WebLink needs a login; Surry's
   Agenda Center stopped in 2023; Giles and Fluvanna still fail to connect. Lesson: check `MeetingsOther` for a platform
   we already read.
+- **Laserfiche reader (2026-12-14):** `collect.py laserfiche()` reads WebLink 10/11 (Angular apps) through the same
+  public JSON call the portal makes, `FolderListingService.aspx/GetFolderListing2` (POST; no cookie needed; results are
+  padded with nulls). `MeetingsUrl` = Browse.aspx URL(s) with `repo=` and optionally `id=` (start folder), ' | '
+  between; only such rows are read (`sources()`), so Norton (login) is not. Year folders, and year spans like
+  "1990-1999", are opened only when they overlap the window; Presentations and Summary Actions folders are skipped.
+  Meeting = date + body + `lf_label(name)` (the file name less date, file-type and body words, sorted), so Business
+  Meeting and Work Session on one date stay apart and "FORMAL SESSION AGENDA" joins "INFORMAL AND FORMAL SESSION
+  MINUTES". Kind from the name, else the folder ("...Minutes/2026"); DRAFT and closed-session files are Other; a packet
+  stands in as the Agenda. Electronic files (PDF) are `ElectronicFile.aspx` and fetched as usual; scanned documents are
+  `DocView.aspx`, and fetch_docs reads their OCR text one page at a time (`DocumentService.aspx/GetTextHtmlForPage`,
+  500 past the last page) up to `LF_PAGES` (Agenda 6, Minutes 15), saved as `<DocumentId>.txt`.
+  **Virginia Beach** (repo CityClerk): City Council agendas (300-600-page packets) and minutes, scanned. 180-day
+  backfill: 21 meetings, 41 documents, 393 page requests (~65 min at 10 s), 40 summarized, 149 appointment rows, 128
+  issues, about $0.06. **Pittsylvania** (repo PittGovDocs, WebLink 10): folders BOS Agendas (no 2026 folder; agendas
+  live in Board Packets), Board Packets, Minutes ("MM-DD-YYYY Business Meeting - FINAL"), Planning Commission Minutes
+  and Packets (nothing in 2026). Backfill: 12 meetings, 19 PDFs, 9 appointment rows, 68 issues, about $0.03. Page now
+  78 localities.
 - Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
   2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
   `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange (CivicClerk main) and Bristol, Chesapeake, Falls
@@ -107,6 +123,7 @@ meeting-platform inventory.
 
 ## Documents (phase 2)
 
+- Laserfiche DocView documents: page text, not a file (Laserfiche reader above).
 - `FetchStatus`: OK / HTML / Sparse (< 150 chars a page, mostly scanned) / NoText (scanned; `--ocr` turns it into OCR) / OCR (auto-transcribed) / NotPDF / Robots /
   HTTP nnn / Error. HTTP 5xx and Error are retried on the next run.
 - Text capped at 200,000 chars. **Many Agenda Center "agenda" files are the whole packet** (Botetourt BOS 343 pages,

@@ -2,7 +2,9 @@
 
 Sources come from boards.SourceInventory (elections\\va-boards): MeetingsPlatform = 'AgendaCenter' (CivicPlus, one page per
 locality), 'CivicClerk' (public JSON API, one events call per locality, paged), 'eSCRIBE' (one calendar data call) or
-'SitePDF' (agenda/minutes PDFs listed on the locality's own pages; MeetingsUrl = the listing page(s), ' | ' between). Agenda Center localities whose governing
+'SitePDF' (agenda/minutes PDFs listed on the locality's own pages; MeetingsUrl = the listing page(s), ' | ' between) or
+'Laserfiche' (WebLink 10/11 folder listings; MeetingsUrl = Browse.aspx URL(s) with repo=, read only when it has one).
+Agenda Center localities whose governing
 body stopped posting before 2026 (MeetingsGovLatest) are skipped.
 
 Politeness: robots.txt read first for every host and obeyed; at least 10 s between requests to a host (more if
@@ -402,7 +404,100 @@ def site_pdf(src, f, lo, hi):
     return out
 
 
-READERS = {"AgendaCenter": agenda_center, "CivicClerk": civicclerk, "eSCRIBE": escribe, "SitePDF": site_pdf}
+# ---------------------------------------------------------------- Laserfiche WebLink 10/11
+LF_SKIP = re.compile(r"presentation|summar", re.I)     # summary actions would only be Other (not read)
+LF_YEAR = re.compile(r"(?<!\d)((?:19|20)\d\d)(?!\d)")
+LF_GENERIC = set("""agenda agendas packet package minutes final draft meeting session formal informal and the with of
+                    city council county board supervisors bos""".split())
+LF_TITLE_DROP = set("agenda agendas packet package minutes final draft city council county board supervisors bos".split())
+
+
+def lf_label(name):
+    """(key, title): what is left of a file name once the date, file-type words and the body's own name are gone.
+    key = those words sorted (matching; '' for the regular meeting), title = the name with only the date, file-type
+    and body words removed ("Finance Committee Meeting", "Formal Session")."""
+    s = name
+    for rx in DATE_RX:
+        s = rx.sub(" ", s)
+    s = re.sub(r"\(\d+\)|\d{1,2}/\d{1,2}", " ", s)        # "(2)" copies, a second day ("1-26/27-2026")
+    words = list(dict.fromkeys(w for w in re.findall(r"[a-z]+", s.lower()) if w not in LF_GENERIC))
+    shown = list(dict.fromkeys(w for w in re.findall(r"[a-z]+", s.lower()) if w not in LF_TITLE_DROP))
+    title = " ".join(w if w in ("and", "with", "of", "the") and i else w.title() for i, w in enumerate(shown))
+    return " ".join(w.title() for w in sorted(words)), title
+
+
+def laserfiche(src, f, lo, hi):
+    """Laserfiche WebLink 10/11 (Virginia Beach, Pittsylvania; 2026-12-14). The portal is an Angular app over JSON
+    calls; this reads the same public folder-listing call it makes (FolderListingService.aspx/GetFolderListing2, POST).
+    MeetingsUrl: one or more Browse.aspx URLs (' | ' between) with repo= and, optionally, id= (the folder to start
+    from; else the repository root). Walks down 3 levels: folders named for a year or a span of years ("1990-1999") are
+    opened only when they overlap the window, folders without a year unless they hold presentations or summary actions.
+    A document whose name carries a date in the window is a meeting file: kind from the name (doc_kind; "closed session"
+    agendas are Other; a name that says neither, e.g. "Business Meeting - FINAL", takes the kind of its folder
+    "Board of Supervisors - Minutes/2026", unless it is a DRAFT). Meeting = date + body + lf_label(name), so a Business Meeting and a Work Session on one day stay
+    apart while "FORMAL SESSION AGENDA" and "INFORMAL AND FORMAL SESSION MINUTES" join. Body from the folder path
+    (planning / zoning / electoral / school) or the governing body. A packet stands in as the Agenda when there is none;
+    meetings with no agenda, packet or minutes are dropped. Url: the PDF (ElectronicFile.aspx) for electronic files,
+    else DocView.aspx, whose page text fetch_docs reads page by page."""
+    meetings = {}
+    for start in src["MeetingsUrl"].split(" | "):
+        q = dict(p.split("=", 1) for p in urlparse(start).query.split("&") if "=" in p)
+        repo, dbid = unquote(q.get("repo", "")), q.get("dbid", "0")
+        if not repo:
+            continue
+        base = start.split("Browse.aspx")[0]
+
+        def listing(fid):
+            data = f.post_json(base + "FolderListingService.aspx/GetFolderListing2",
+                               {"repoName": repo, "folderId": fid, "getNewListing": True, "start": 0, "end": 1000,
+                                "sortColumn": "", "sortAscending": True})
+            d = (data or {}).get("data") or {}       # path: the folder's full path, e.g. \\BOS\\Minutes\\2026
+            return (d.get("path") or "").replace("\\", "/"), [e for e in d.get("results") or [] if e]   # padded with nulls
+
+        stack = [(int(q.get("id", 1)), 0)]           # (folderId, depth); 1 = repository root
+        while stack:
+            fid, depth = stack.pop()
+            path, entries = listing(fid)
+            for e in entries:
+                name = " ".join((e.get("name") or "").split())
+                if e.get("type") == 0:                # folder
+                    yrs = [int(y) for y in LF_YEAR.findall(name)]
+                    if depth < 3 and not LF_SKIP.search(name) and (not yrs or (min(yrs) <= hi.year and max(yrs) >= lo.year)):
+                        stack.append((e["entryId"], depth + 1))
+                    continue
+                d = find_date(name)
+                if not d or not lo <= d <= hi:
+                    continue
+                folder = path.rsplit("/", 2)       # the file's own folder or its parent ("...Minutes/2026")
+                kind = doc_kind(name) or ("Other" if re.search(r"draft", name, re.I) else
+                                          doc_kind(" ".join(folder[-2:])) if len(folder) > 1 else None) or "Other"
+                if re.search(r"closed session", name, re.I):
+                    kind = "Other"
+                body = (default_body(src, path) if re.search(r"planning|electoral|school|zoning", path, re.I)
+                        else "City Council" if int(src["LocalityCode"]) >= 500 else "Board of Supervisors")
+                label, title = lf_label(name)
+                url = (f"{base}ElectronicFile.aspx?docid={e['entryId']}&dbid={dbid}&repo={repo}" if e.get("isEdoc")
+                       else f"{base}DocView.aspx?id={e['entryId']}&dbid={dbid}&repo={repo}")
+                key = f"{d.isoformat()}|{body}{'|' + label if label else ''}"[:60]
+                m = meetings.setdefault(key, dict(SourceId=key, Body=body, MeetingDate=d, MeetingTime=None,
+                                                  Title=f"{body} {title or 'Meeting'}", SourceUrl=url, docs=[]))
+                m["docs"].append((kind, name, url))
+    out = []
+    for m in meetings.values():
+        kinds = [k for k, _, _ in m["docs"]]
+        if "Agenda" not in kinds and "Packet" in kinds:
+            i = kinds.index("Packet")
+            m["docs"][i] = ("Agenda",) + m["docs"][i][1:]
+            kinds[i] = "Agenda"
+        if not {"Agenda", "Minutes"} & set(kinds):
+            continue
+        m["SourceUrl"] = next((u for k, _, u in m["docs"] if k == "Agenda"), m["docs"][0][2])
+        out.append(m)
+    return sorted(out, key=lambda m: m["MeetingDate"])
+
+
+READERS = {"AgendaCenter": agenda_center, "CivicClerk": civicclerk, "eSCRIBE": escribe, "SitePDF": site_pdf,
+           "Laserfiche": laserfiche}
 
 
 def sources(codes):
@@ -412,6 +507,7 @@ def sources(codes):
            FROM boards.SourceInventory
            WHERE (MeetingsPlatform IN ('AgendaCenter', 'CivicClerk', 'eSCRIBE', 'SitePDF')
                   AND (MeetingsGovLatest IS NULL OR MeetingsGovLatest >= '2026-01-01'))
+              OR (MeetingsPlatform = 'Laserfiche' AND MeetingsUrl LIKE '%Browse.aspx%repo=%')
               OR (MeetingsOther LIKE '%AgendaCenter%' AND ISNULL(MeetingsPlatform, '') <> 'AgendaCenter'
                   AND Website IS NOT NULL)
            ORDER BY LocalityCode"""

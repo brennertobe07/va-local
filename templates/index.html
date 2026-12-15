@@ -137,7 +137,7 @@ let view = "up", flag = "", bodies = "main", loc = "", q = "";
 
 document.getElementById("today").textContent = fmt(pd(TODAY), {weekday:"long", year:"numeric", month:"long", day:"numeric"});
 document.getElementById("note").textContent = `${META.meetings.toLocaleString()} meetings from ${META.localities} localities' public meeting sites, 30 days back and 60 ahead. Summaries and tags are auto-generated from each posted file; open the document before quoting it.`;
-document.getElementById("about").innerHTML = `<b>About</b><br>Read from CivicPlus Agenda Center, CivicClerk and eSCRIBE pages that localities publish. Other platforms (Granicus, Legistar, BoardDocs and more) are not read yet, so many localities are missing. Updated ${esc(META.built)}.`;
+document.getElementById("about").innerHTML = `<b>About</b><br>Read from CivicPlus Agenda Center, CivicClerk, eSCRIBE and Laserfiche pages that localities publish. Other platforms (Granicus, Legistar, BoardDocs and more) are not read yet, so many localities are missing. Updated ${esc(META.built)}.`;
 
 const vEl = document.getElementById("view");
 vEl.innerHTML = [["up","Coming up"],["past","Past 30 days"]].map(([k,l]) => `<button data-k="${k}" aria-pressed="${k===view}">${l}</button>`).join("");
