@@ -21,9 +21,9 @@ meeting-platform inventory.
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk, eSCRIBE and SitePDF listing pages; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` `--ocr`: scanned files (NoText) go to the model (`OCR_MODEL`) as a PDF document (first 20 pages, saved copy, no site request) for a plain transcription -> DocText, FetchStatus `OCR` (about $0.004 a file). |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (model set in `MODEL`, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue` Reads OCR text too; `--appointments` max_tokens 16,000 (Fairfax's monthly board appointment lists run to ~100 rows). |
-| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; no API calls |
+| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; district table from the voter file (`load_districts`, ~20 s); no API calls |
 | `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` (a failure in either continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
-| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` filled by render.py) |
+| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` / `__DIST__` filled by render.py) |
 | `assets/vadems_logo.jpg` | VA Dems logo in the masthead (same file as VA Pulse). The template follows VA Pulse's look: logo masthead, letter-spaced caps tagline/date/labels, ink double rule, white cards with colored left edges; links navy `#0b3253`, hover blue `#01a8df`, red for elections |
 | `index.html` | Rendered page at the repo root, served by GitHub Pages |
 | `CNAME` | `local.vadems.org` |
@@ -181,8 +181,15 @@ meeting-platform inventory.
 ## Page (phase 4)
 
 - Meetings | Issues switch (Issues: see phase 6). Meetings views: Coming up (today on, ascending) / Past 30 days. Filters: topic flag, body group (default Governing +
-  Electoral + Planning + School; Other hidden), locality, text search.
-- Elections rail: Electoral board meetings plus items flagged `elections` from the four main groups (not Other: those
+  Electoral + Planning + School; Other hidden), district, locality, text search.
+- **District filter (2026-12-14):** one dropdown, grouped Congressional / Senate / House Districts, listing only
+  districts with a locality on the page. `render.py load_districts()` counts registered voters per locality and
+  district from the registrar's own fields in `Voter.dbo.RVL` (CONG_CODE_VALUE / STSENATE_CODE_VALUE /
+  STHOUSE_CODE_VALUE; current lines, refreshed by the monthly RVL load); a locality is in a district with 100+ of its
+  voters there (`DIST_MIN`, drops address slivers), "(part)" when it also has voters elsewhere. A district limits the
+  Meetings view, the Elections rail and the Issues view to its localities, hides other localities in the locality list,
+  and shows a note naming its localities (part / not read yet). Meetings are for the whole locality, and the note says so.
+- Elections rail (follows the district filter): Electoral board meetings plus items flagged `elections` from the four main groups (not Other: those
   are mostly boards electing officers). 8 nearest to today; 3 on phones.
 - Published 2026-12-11 to GitHub Pages; local.vadems.org live since the Cloudflare CNAME (proxied) was added that evening. First daily run by hand:
   1.5 min, 262 meetings re-read, 0 locality errors, 394 meetings on the page.

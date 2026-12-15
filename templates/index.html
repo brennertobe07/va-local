@@ -27,6 +27,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 select,input{font:15px "Helvetica Neue",Helvetica,Arial,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:6px}
 input{width:min(220px,100%)}
 .count{font:13px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:6px 0 0}
+.dnote{font:13px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:8px 0 0}
+.dnote b{color:var(--ink)}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px}
 @media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}aside{order:-1}.w:nth-child(n+4){display:none}aside .about{display:none}}
 .day{display:grid;grid-template-columns:108px minmax(0,1fr);gap:14px;border-bottom:1px solid var(--rule);padding:12px 0}
@@ -101,9 +103,11 @@ a.isrc{font:12px "Helvetica Neue",Helvetica,Arial,sans-serif;margin-left:4px;whi
     <option value="School">School boards</option>
     <option value="all">All bodies</option>
   </select>
+  <select id="dist" aria-label="District"><option value="">All districts</option></select>
   <select id="loc" aria-label="Locality"><option value="">All localities</option></select>
   <input id="q" type="search" placeholder="Search" aria-label="Search titles and summaries">
 </div>
+<p class="dnote" id="dnote" hidden></p>
 <div class="count meet-only" id="count"></div>
 <div id="iview"></div>
 
@@ -124,6 +128,7 @@ const ROWS = __ROWS__;
 const META = __META__;
 const ISSUES = __ISSUES__;
 const OPEN = __OPEN__;
+const DIST = __DIST__;   // "HD 84": [[locality, part], ...] from the registrar's district fields
 const FLAGS = [["","All"],["elections","Elections"],["budget","Budget"],["landuse","Land use"],["schools","Schools"],["appointments","Appointments"]];
 const FLAGNAME = Object.fromEntries(FLAGS);
 const MAIN = new Set(["Governing","Electoral","Planning","School"]);
@@ -133,7 +138,7 @@ const fmt = (d, o) => d.toLocaleDateString("en-US", o);
 const hm = t => { if (!t) return ""; const [h,m] = t.split(":").map(Number); return `${(h % 12) || 12}:${String(m).padStart(2,"0")} ${h < 12 ? "a.m." : "p.m."}`; };
 const TODAY = META.today;
 const allNew = ROWS.every(r => r.new >= TODAY);
-let view = "up", flag = "", bodies = "main", loc = "", q = "";
+let view = "up", flag = "", bodies = "main", loc = "", q = "", dist = "", inDist = null;
 
 document.getElementById("today").textContent = fmt(pd(TODAY), {weekday:"long", year:"numeric", month:"long", day:"numeric"});
 document.getElementById("note").textContent = `${META.meetings.toLocaleString()} meetings from ${META.localities} localities' public meeting sites, 30 days back and 60 ahead. Summaries and tags are auto-generated from each posted file; open the document before quoting it.`;
@@ -170,6 +175,7 @@ function match(r) {
   if (bodies === "main" ? !MAIN.has(r.group) : bodies !== "all" && r.group !== bodies) return false;
   if (flag && !r.flags.includes(flag)) return false;
   if (loc && r.loc !== loc) return false;
+  if (inDist && !inDist.has(r.loc)) return false;
   if (q && !(`${r.loc} ${r.body} ${r.title} ${r.sum}`.toLowerCase().includes(q))) return false;
   return true;
 }
@@ -186,10 +192,10 @@ function drawMeet() {
 }
 
 const near = r => Math.abs(pd(r.date) - pd(TODAY));
-document.getElementById("watch").innerHTML = ROWS.filter(r => r.group === "Electoral" || (MAIN.has(r.group) && r.flags.includes("elections")))
+const drawWatch = () => document.getElementById("watch").innerHTML = ROWS.filter(r => (r.group === "Electoral" || (MAIN.has(r.group) && r.flags.includes("elections"))) && (!inDist || inDist.has(r.loc)))
   .sort((a,b) => near(a) - near(b)).slice(0, 8).sort((a,b) => b.date.localeCompare(a.date))
   .map(r => `<div class="w"><b>${esc(r.loc)}, ${esc(fmt(pd(r.date),{month:"short",day:"numeric"}))}</b><a href="${esc((r.docs.find(d => d.t === "Minutes") || r.docs[0] || {}).u || r.src)}" rel="noopener">${esc(r.title)}</a>${r.sum ? `<span>${esc(r.sum.length > 180 ? r.sum.slice(0,177).replace(/\s+\S*$/,"") + "…" : r.sum)}</span>` : ""}</div>`).join("")
-  || `<p>No electoral business in this window.</p>`;
+  || `<p>No electoral business in this window${inDist ? " for this district" : ""}.</p>`;
 // ---------- Issues view (phase 6) ----------
 let mode = "meet";
 const BROAD = new Set(["Development and rezoning","Taxes and budget","Government operations","Economic development","Health and human services","Other"]);
@@ -267,10 +273,10 @@ function brief(l, all) {
     + `<p class="pick"><button data-loc="">Back to all of Virginia</button></p>`;
 }
 function drawIssues() {
-  const items = q ? ISSUES.filter(i => iTxt(i).includes(q)) : ISSUES;
+  const items = ISSUES.filter(i => (!q || iTxt(i).includes(q)) && (!inDist || inDist.has(i.loc)));
   document.getElementById("iview").innerHTML = loc ? brief(loc, ISSUES) : (items.length ? statewide(items) : `<div class="empty">No issues match.</div>`);
 }
-function draw() { mode === "issues" ? drawIssues() : drawMeet(); }
+function draw() { mode === "issues" ? drawIssues() : (drawMeet(), drawWatch()); }
 function setMode(m) {
   mode = m; document.body.classList.toggle("issues", m === "issues");
   document.querySelectorAll("#mode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
@@ -286,6 +292,34 @@ document.getElementById("iview").addEventListener("click", e => {
 // every brief's locality is selectable, even with no meetings in the window
 for (const l of [...new Set(ISSUES.map(i => i.loc))]) if (![...lEl.options].some(o => o.value === l)) lEl.add(new Option(l, l));
 [...lEl.options].slice(1).sort((x, y) => x.value.localeCompare(y.value)).forEach(o => lEl.add(o));
+// district filter: Congress, State Senate, House of Delegates; only districts with a locality on the page
+{
+  const onPage = new Set([...ROWS.map(r => r.loc), ...ISSUES.map(i => i.loc)]);
+  const dEl = document.getElementById("dist");
+  for (const [k, name] of [["CD","Congressional District"],["SD","Senate District"],["HD","House District"]]) {
+    const g = document.createElement("optgroup"); g.label = name + "s";
+    Object.keys(DIST).filter(d => d.startsWith(k + " ") && DIST[d].some(([l]) => onPage.has(l)))
+      .sort((a, b) => a.split(" ")[1] - b.split(" ")[1])
+      .forEach(d => g.appendChild(new Option(`${name} ${d.split(" ")[1]}`, d)));
+    dEl.appendChild(g);
+  }
+  dEl.addEventListener("change", () => {
+    dist = dEl.value;
+    inDist = dist ? new Set(DIST[dist].map(([l]) => l)) : null;
+    [...lEl.options].slice(1).forEach(o => { o.hidden = !!inDist && !inDist.has(o.value); });
+    if (inDist && loc && !inDist.has(loc)) { loc = ""; lEl.value = ""; }
+    const n = document.getElementById("dnote");
+    n.hidden = !dist;
+    if (dist) {
+      const name = dEl.selectedOptions[0].textContent, ls = DIST[dist];
+      const shown = ls.filter(([l]) => onPage.has(l)), missing = ls.filter(([l]) => !onPage.has(l));
+      n.innerHTML = `<b>${esc(name)}</b> takes in ${shown.map(([l, p]) => esc(l) + (p ? " (part)" : "")).join(", ")}`
+        + (missing.length ? `. Not read yet: ${missing.map(([l, p]) => esc(l) + (p ? " (part)" : "")).join(", ")}` : "")
+        + `. Meetings are for the whole locality, not just the district's part.`;
+    }
+    draw();
+  });
+}
 if (location.hash.startsWith("#issues")) {
   const l = decodeURIComponent(location.hash.slice(8));
   if (l && [...lEl.options].some(o => o.value === l)) { loc = l; lEl.value = l; }

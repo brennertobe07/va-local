@@ -15,3 +15,5 @@ Defaults: store every body; the page leads with governing body, electoral board,
 90 days back and 60 ahead; after that the page shows what is new since the last run.
 
 Mockup: private artifact (link kept off the public repo).
+
+District filter (2026-12-14, Brenner's request): CD / SD / HD dropdown on the page from the voter file's registrar district fields; filters Meetings, Elections rail and Issues. See REFERENCE "Page".
