@@ -15,7 +15,7 @@ non-trivial work.
   no logins or forms. Only fetch files that are new.
 - T-SQL on INSTANCE-1 (`Elected_VA`, schema `meet`), Windows auth, no credentials in code. The API key comes
   from the environment, as in VA Pulse.
-- Public page (no Cloudflare Access, Brenner 2026-12-10) at local.vadems.org. **The repo is public**
+- local.vadems.org is behind Cloudflare Access with the standard staff policy (Brenner 2026-12-15; public 2026-12-10 to 12-15). **The repo is public**
   (github.com/brennertobe07/va-local, Pages from `main`): never commit data/, logs/ or anything sensitive. Meeting
   records are public; keep it to what the bodies posted.
 - Daily task "VA Local Daily" 6:45 AM runs `run_daily.bat` and pushes `index.html`; it commits nothing else.
