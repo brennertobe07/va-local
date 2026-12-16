@@ -277,7 +277,12 @@ function drawIssues() {
   const items = ISSUES.filter(i => (!q || iTxt(i).includes(q)) && (!inDist || inDist.has(i.loc)));
   document.getElementById("iview").innerHTML = loc ? brief(loc, ISSUES) : (items.length ? statewide(items) : `<div class="empty">No issues match.</div>`);
 }
-function draw() { mode === "issues" ? drawIssues() : (drawMeet(), drawWatch()); }
+function draw() {
+  mode === "issues" ? drawIssues() : (drawMeet(), drawWatch());
+  // keep the address bar shareable: #issues or #issues/<Locality>
+  const h = mode === "issues" ? "#issues" + (loc ? "/" + encodeURIComponent(loc) : "") : "";
+  if (location.hash !== h) history.replaceState(null, "", h || location.pathname + location.search);
+}
 function setMode(m) {
   mode = m; document.body.classList.toggle("issues", m === "issues");
   document.querySelectorAll("#mode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
@@ -321,11 +326,15 @@ for (const l of [...new Set(ISSUES.map(i => i.loc))]) if (![...lEl.options].some
     draw();
   });
 }
-if (location.hash.startsWith("#issues")) {
-  const l = decodeURIComponent(location.hash.slice(8));
-  if (l && [...lEl.options].some(o => o.value === l)) { loc = l; lEl.value = l; }
-  setMode("issues");
-} else draw();
+function fromHash() {
+  if (!location.hash.startsWith("#issues")) return false;
+  const l = decodeURIComponent(location.hash.slice(8)).trim();
+  const o = [...lEl.options].find(o => o.value.toLowerCase() === l.toLowerCase());
+  loc = o ? o.value : ""; lEl.value = loc;
+  setMode("issues"); return true;
+}
+window.addEventListener("hashchange", fromHash);
+if (!fromHash()) draw();
 }
 </script>
 </body>
