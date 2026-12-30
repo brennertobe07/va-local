@@ -116,6 +116,18 @@ meeting-platform inventory.
   live in Board Packets), Board Packets, Minutes ("MM-DD-YYYY Business Meeting - FINAL"), Planning Commission Minutes
   and Packets (nothing in 2026). Backfill: 12 meetings, 19 PDFs, 9 appointment rows, 68 issues, about $0.03. Page now
   78 localities.
+- **Coverage re-check 2026-12-29** (all 55 unread localities probed with the collector's UA + robots; web search for
+  platforms behind robots-closed homepages). Added 5 (page now 83): **Augusta, James City, Roanoke City** on CivicClerk
+  (county/city sites robots-closed, the CivicClerk tenants are not: look for `<tenant>.portal.civicclerk.com` before
+  writing a Blocked locality off), **Essex** (Agenda Center second source: Planning, BZA, EDA; Supervisors stays on
+  BoardDocs) and **Newport News** (Agenda Center second source: only the Electoral Board still posts there). Backfill
+  180 days: 159 meetings, 131 files, 403 issues, 181 appointment rows, about $0.12. Still out: Granicus (Prince William,
+  Fauquier, Frederick, Fairfax City, Loudoun, Manassas, Washington), Legistar (Richmond, Alexandria, Hampton, Albemarle,
+  Harrisonburg; the Legistar Web API 403s us even on robots.txt, so it would need a token from the vendor or locality),
+  BoardDocs (Culpeper, Montgomery, Rappahannock, Accomack, Essex BOS, Northampton, Pulaski), CivicWeb (Lexington,
+  Williamsburg, Winchester, Lancaster); robots-closed own sites (Clarke, Nelson, Fredericksburg, Waynesboro, Bedford,
+  Charlotte, Fluvanna...); stale Agenda Centers (Bristol 2022, Loudoun 2018, Surry 2023, Dickenson 2022); no source
+  found (Alleghany, Giles, Highland, Manassas Park); Staunton's site not answering.
 - Some localities use two platforms (Louisa: CivicClerk for most bodies, Agenda Center for the Electoral Board). Since
   2026-12-11 (phase 5) `sources()` adds a second AgendaCenter row (`Website` + `/AgendaCenter`) for every locality whose
   `MeetingsOther` lists AgendaCenter: Hanover, Louisa, Orange (CivicClerk main) and Bristol, Chesapeake, Falls
