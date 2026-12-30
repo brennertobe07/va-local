@@ -24,6 +24,14 @@ replaces a file's rows.
 
     python pipeline\\analyze.py --issues --dry-run --limit 2   # print, write nothing
     python pipeline\\analyze.py --issues
+
+--topics: each meet.Issue row without a Topic gets a 2-5 word reusable topic one level below its category (e.g.
+"Cannabis retail zoning"), for the page's "Rising this month". Labels go in batches of TOPIC_BATCH per category with
+the category's topics already in use, so names are reused. --limit N = N issues per category (testing).
+
+    python pipeline\\analyze.py --topics --dry-run --limit 120
+    python pipeline\\analyze.py --topics
+    python pipeline\\analyze.py --topics --merge [--dry-run]   # fold duplicate names (after a backfill; now and then)
 """
 import argparse, json, os, re, sys
 from collections import defaultdict
@@ -380,6 +388,210 @@ def analyze(client, r):
     return r.DocumentId, out["summary"].strip()[:2000], ",".join(flags), resp.usage
 
 
+TOPIC_BATCH = 120     # issue labels per call
+TOPIC_VOCAB = 250     # existing topics (most used first) shown to the model, per category
+
+TOPIC_SYSTEM = """You group Virginia local-government issues into short, reusable topics so they can be counted across
+localities and months.
+
+You get one category, the topics already in use in it (with how many issues each has), and a list of issue labels
+(id: label). Give every id one topic.
+- Reuse an existing topic whenever it fits. Make a new one only for something genuinely different.
+- Never make a near-synonym of a topic in use ("Broadband buildout progress update" when "Broadband project status
+  update" exists): use the existing one. Status updates and briefings on one subject share one topic.
+- A topic is 2-5 words, Title-case first word only, generic across places: no locality, project, company, person,
+  road, acreage or dollar amount. E.g. "Cannabis retail zoning", "Battery storage ordinance", "Solar facility permits",
+  "School construction funding", "Real estate tax rate", "Short-term rental rules", "Opioid settlement funds".
+- As specific as it can be while still likely to recur elsewhere: "Data center rezoning", not "Data centers" or
+  "Rezoning for Project X"."""
+
+TOPIC_SCHEMA = {
+    "type": "object",
+    "properties": {"topics": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "topic": {"type": "string"}},
+        "required": ["id", "topic"],
+        "additionalProperties": False}}},
+    "required": ["topics"],
+    "additionalProperties": False,
+}
+
+
+def topic_vocab(cur, cat):
+    return cur.execute(f"""SELECT TOP {TOPIC_VOCAB} Topic, COUNT(*) n FROM meet.Issue
+                           WHERE Category = ? AND Topic IS NOT NULL GROUP BY Topic ORDER BY n DESC, Topic""",
+                       cat).fetchall()
+
+
+def tag_topics(client, cat, batch, vocab):
+    """({IssueId: topic}, usage) for one batch of one category; {} on failure."""
+    known = "\n".join(f"- {t} ({n})" for t, n in vocab) or "(none yet)"
+    labels = "\n".join(f"{r.IssueId}: {r.Label}" for r in batch)
+    user = f"Category: {cat}\n\nTopics in use:\n{known}\n\nIssues:\n{labels}"
+    try:
+        resp = client.messages.create(
+            model=MODEL, max_tokens=16000, system=TOPIC_SYSTEM,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": TOPIC_SCHEMA}},
+            messages=[{"role": "user", "content": user}])
+    except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+        print(f"  {cat}: {type(e).__name__}: {str(e)[:100]}", flush=True)
+        return {}, None
+    if resp.stop_reason != "end_turn":
+        print(f"  {cat}: stop_reason {resp.stop_reason}", flush=True)
+        return {}, resp.usage
+    try:
+        out = json.loads(next(b.text for b in resp.content if b.type == "text"))["topics"]
+    except (StopIteration, json.JSONDecodeError, KeyError):
+        print(f"  {cat}: unreadable reply", flush=True)
+        return {}, resp.usage
+    ids = {r.IssueId for r in batch}
+    got = {}
+    for t in out:
+        topic = " ".join(str(t.get("topic", "")).split())[:80]
+        if t.get("id") in ids and topic:
+            got[t["id"]] = topic[0].upper() + topic[1:]
+    return got, resp.usage
+
+
+MERGE_SYSTEM = """You clean up the topic names used to group Virginia local-government issues, so the same subject
+is always counted under one name.
+
+You get one category's topics (with issue counts) and the most-used topics across all categories. Find topics in this
+category that mean the same thing as another topic (in this category or in the all-categories list) and map each to
+the one to keep: usually the most-used, clearest name. Word-order variants, synonyms, "update/briefing/status" variants
+and narrower-but-same-subject names are duplicates ("Retail cannabis zoning" -> "Cannabis retail zoning").
+Different subjects are not ("Real estate tax rate" vs "Personal property tax rate"). Leave out topics that stay as they
+are. Only map to a name that appears in one of the two lists."""
+
+MERGE_SCHEMA = {
+    "type": "object",
+    "properties": {"merges": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"from": {"type": "string"}, "to": {"type": "string"}},
+        "required": ["from", "to"],
+        "additionalProperties": False}}},
+    "required": ["merges"],
+    "additionalProperties": False,
+}
+
+
+def run_merge(a):
+    """--topics --merge: fold duplicate topic names into one. Categories run largest first and one at a time, so smaller
+    categories map onto names the larger ones settled. Run after a backfill (names drift while a big run invents them)
+    and now and then after; the daily run only adds a handful."""
+    client = anthropic.Anthropic()
+    with collect.cn() as c:
+        cur = c.cursor()
+        cats = [r.Category for r in cur.execute("""SELECT Category FROM meet.Issue WHERE Topic IS NOT NULL
+                                                   GROUP BY Category ORDER BY COUNT(*) DESC""").fetchall()]
+        in_tok = out_tok = n_map = n_rows = 0
+        for cat in cats:
+            mine = cur.execute("""SELECT Topic, COUNT(*) n FROM meet.Issue WHERE Category = ? AND Topic IS NOT NULL
+                                  GROUP BY Topic ORDER BY n DESC, Topic""", cat).fetchall()
+            top = cur.execute("""SELECT TOP 400 Topic, COUNT(*) n FROM meet.Issue WHERE Topic IS NOT NULL
+                                 GROUP BY Topic ORDER BY n DESC, Topic""").fetchall()
+            names = {t for t, _ in mine} | {t for t, _ in top}
+            user = (f"Category: {cat}\n\nThis category's topics:\n" + "\n".join(f"- {t} ({n})" for t, n in mine)
+                    + "\n\nMost-used topics, all categories:\n" + "\n".join(f"- {t} ({n})" for t, n in top))
+            try:
+                resp = client.messages.create(
+                    model=MODEL, max_tokens=16000, system=MERGE_SYSTEM,
+                    output_config={"effort": "low", "format": {"type": "json_schema", "schema": MERGE_SCHEMA}},
+                    messages=[{"role": "user", "content": user}])
+                out = json.loads(next(b.text for b in resp.content if b.type == "text"))["merges"]
+            except (anthropic.APIStatusError, anthropic.APIConnectionError, StopIteration, json.JSONDecodeError,
+                    KeyError) as e:
+                print(f"  {cat}: {type(e).__name__}", flush=True)
+                continue
+            in_tok += resp.usage.input_tokens
+            out_tok += resp.usage.output_tokens
+            have = {t for t, _ in mine}
+            maps = {m["from"]: m["to"] for m in out
+                    if m["from"] in have and m["to"] in names and m["from"] != m["to"]}
+            for f in list(maps):                      # no chains or loops: follow to the end, drop cycles
+                seen, t = {f}, maps[f]
+                while t in maps and t not in seen:
+                    seen.add(t)
+                    t = maps[t]
+                maps[f] = t
+            maps = {f: t for f, t in maps.items() if f != t}
+            rows = sum(n for t, n in mine if t in maps)
+            if a.dry_run:
+                for f, t in sorted(maps.items(), key=lambda x: x[1]):
+                    print(f"    {f}  ->  {t}")
+            else:
+                cur.executemany("UPDATE meet.Issue SET Topic = ? WHERE Category = ? AND Topic = ?",
+                                [(t, cat, f) for f, t in maps.items()])
+                c.commit()
+            n_map += len(maps)
+            n_rows += rows
+            print(f"  {cat:<28} {len(mine):>4} topics: {len(maps)} merged ({rows} issues)", flush=True)
+    cost = log_usage(len(cats), len(cats), in_tok, out_tok, "analyze --topics --merge")
+    print(f"\n{n_map} names merged, {n_rows} issues renamed{' (dry run, nothing written)' if a.dry_run else ''}; "
+          f"tokens in {in_tok:,} / out {out_tok:,}; est ${cost:.4f}")
+
+
+def run_topics(a):
+    """One category per worker; batches inside a category run in order, so each sees the topics the last one made."""
+    if a.merge:
+        return run_merge(a)
+    codes = set(a.locality)
+    with collect.cn() as c:
+        rows = c.cursor().execute("""SELECT IssueId, LocalityCode, Category, Label FROM meet.Issue
+                                     WHERE Topic IS NULL OR ? = 1 ORDER BY Category, IssueId""",
+                                  1 if a.redo else 0).fetchall()
+    rows = [r for r in rows if not codes or r.LocalityCode in codes]
+    by = defaultdict(list)
+    for r in rows:
+        by[r.Category].append(r)
+    if a.limit:
+        by = {k: v[:a.limit] for k, v in by.items()}
+    n_all = sum(len(v) for v in by.values())
+    print(f"{n_all} issues in {len(by)} categories to give a topic with {MODEL}", flush=True)
+    if not n_all:
+        return
+    client = anthropic.Anthropic()
+
+    def one_cat(cat):
+        got, usage, seen = {}, [], defaultdict(int)
+        items = by[cat]
+        with collect.cn() as c:
+            cur = c.cursor()
+            for i in range(0, len(items), TOPIC_BATCH):
+                vocab = topic_vocab(cur, cat)
+                if a.dry_run:                         # nothing written, so carry this run's topics forward by hand
+                    have = dict(vocab)
+                    for t, n in seen.items():
+                        have[t] = have.get(t, 0) + n
+                    vocab = sorted(have.items(), key=lambda x: -x[1])[:TOPIC_VOCAB]
+                batch = items[i:i + TOPIC_BATCH]
+                g, u = tag_topics(client, cat, batch, vocab)
+                usage.append(u)
+                got.update(g)
+                for t in g.values():
+                    seen[t] += 1
+                if not a.dry_run and g:
+                    cur.executemany("UPDATE meet.Issue SET Topic = ? WHERE IssueId = ?",
+                                    [(t, k) for k, t in g.items()])
+                    c.commit()
+        print(f"  {cat:<28} {len(got):>5} of {len(items):<5} -> {len(seen)} topics", flush=True)
+        return cat, got, seen, usage
+
+    with ThreadPoolExecutor(WORKERS) as ex:
+        results = list(ex.map(one_cat, sorted(by, key=lambda k: -len(by[k]))))
+    us = [u for *_, uu in results for u in uu if u]
+    in_tok, out_tok = sum(u.input_tokens for u in us), sum(u.output_tokens for u in us)
+    n_ok = sum(len(g) for _, g, _, _ in results)
+    if a.dry_run:
+        for cat, _, seen, _ in results:
+            print(f"\n{cat}:")
+            for t, n in sorted(seen.items(), key=lambda x: -x[1])[:15]:
+                print(f"  {n:>4}  {t}")
+    cost = log_usage(n_all, n_ok, in_tok, out_tok, "analyze --topics")
+    print(f"\n{n_ok} of {n_all} given a topic{' (dry run, nothing written)' if a.dry_run else ''}; "
+          f"tokens in {in_tok:,} / out {out_tok:,}; est ${cost:.4f}")
+
+
 def log_usage(n_docs, n_ok, in_tok, out_tok, script="analyze"):
     p_in, p_out = PRICING.get(MODEL, (0, 0))
     cost = in_tok / 1e6 * p_in + out_tok / 1e6 * p_out
@@ -400,7 +612,11 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="call the API and print; write nothing to the database")
     ap.add_argument("--appointments", action="store_true", help="list board appointments from flagged files (phase 5)")
     ap.add_argument("--issues", action="store_true", help="tag local issues on analyzed files (phase 6)")
+    ap.add_argument("--topics", action="store_true", help="give each issue a short reusable topic (Rising this month)")
+    ap.add_argument("--merge", action="store_true", help="with --topics: fold duplicate topic names into one")
     a = ap.parse_args()
+    if a.topics:
+        return run_topics(a)
     if a.appointments:
         return run_appointments(a)
     if a.issues:

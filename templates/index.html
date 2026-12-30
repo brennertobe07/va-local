@@ -68,7 +68,7 @@ td.bars{width:220px}td.bars small{font:12px "Helvetica Neue",Helvetica,Arial,san
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
 .card,.box{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
 .card h4,.box h4,.topic h4{margin:0 0 6px;font:700 15px "Helvetica Neue",Helvetica,Arial,sans-serif}
-.card h4 button{all:unset;cursor:pointer}.card h4 button:hover{color:var(--red);text-decoration:underline}
+.card h4 button,.rise .where button{all:unset;cursor:pointer}.rise .where button{color:var(--link)}.rise .where button:hover{color:var(--blue);text-decoration:underline}.card h4 button:hover{color:var(--red);text-decoration:underline}
 #iview ul{margin:0;padding-left:18px}#iview li{margin:3px 0;font-size:15px;line-height:1.35}
 .st{font:600 11px "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);border:1px solid var(--rule);border-radius:8px;padding:0 6px;margin-left:4px;white-space:nowrap}
 .st.up{color:var(--red);border-color:var(--red)}
@@ -78,6 +78,22 @@ a.isrc{font:12px "Helvetica Neue",Helvetica,Arial,sans-serif;margin-left:4px;whi
 .box+.box{margin-top:12px}.fine{font:12px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute);margin:6px 0 0}
 .pick{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:10px 0 0}
 @media(max-width:900px){.bcols{grid-template-columns:minmax(0,1fr)}td.cn{width:auto}td.bars{width:110px}table.cats td:last-child{display:none}}
+.rise{list-style:none;margin:0;padding:0;counter-reset:r}
+.rise>li{display:grid;grid-template-columns:34px minmax(0,1fr) 190px;gap:6px 14px;border-bottom:1px solid var(--rule);padding:12px 0;counter-increment:r}
+.rise>li:before{content:counter(r);font:900 26px/1 "Times New Roman",Times,serif;color:var(--red)}
+.rise h4{margin:0;font:700 19px/1.2 "Times New Roman",Times,serif}
+.rise .chip{font:700 10px/1.6 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin-left:8px;white-space:nowrap;display:inline-block}
+.rise .chip.cy,.cyc{color:#8a6d00}
+.rise .where{font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;margin-top:3px}.rise .where .more{color:var(--mute)}
+.rise .num{font:12px/1.35 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--mute)}
+.rise .num b{font:900 22px/1 "Times New Roman",Times,serif;color:var(--ink)}.rise .num .up{color:var(--red);font-weight:700}
+.rise .pair{display:grid;grid-template-columns:52px 1fr;align-items:center;gap:4px 6px;margin-top:5px}
+.rise .pair span{height:8px;border-radius:4px;display:block}.rise .pn{background:var(--red)}.rise .pp{background:#c9c9c9}
+.rise details{grid-column:2/4;font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif}
+.rise summary{cursor:pointer;color:var(--link);font-weight:600}
+.rise details ul{margin:6px 0 0;padding-left:18px}.rise details li{margin:2px 0}
+.arr{font:700 11px "Helvetica Neue",Helvetica,Arial,sans-serif;margin-left:6px}.arr.u{color:var(--red)}.arr.d{color:var(--mute)}
+@media(max-width:700px){.rise>li{grid-template-columns:26px minmax(0,1fr)}.rise .num{grid-column:2}.rise details{grid-column:2}}
 </style>
 </head>
 <body>
@@ -128,6 +144,7 @@ const ROWS = __ROWS__;
 const META = __META__;
 const ISSUES = __ISSUES__;
 const OPEN = __OPEN__;
+const RISING = __RISING__;   // topics raised in more localities this month than usual (render.py load_rising)
 const DIST = __DIST__;   // "HD 84": [[locality, part], ...] from the registrar's district fields
 const FLAGS = [["","All"],["elections","Elections"],["budget","Budget"],["landuse","Land use"],["schools","Schools"],["appointments","Appointments"]];
 const FLAGNAME = Object.fromEntries(FLAGS);
@@ -222,6 +239,25 @@ function spotlight(cat, items) {
        + locs.map(l => `<div class="card"><h4>${locBtn(l)}</h4><ul>${by[l].sort((a,b) => b.date.localeCompare(a.date)).slice(0,3).map(i => iLine(i,false)).join("")}</ul></div>`).join("")
        + `</div></section>`;
 }
+// Rising this month: RISING from render.py load_rising(); statewide, narrowed to the district's localities when one is picked.
+function risingSection(items) {
+  const inD = l => !dist || items.some(i => i.loc === l);
+  const ts = RISING.topics.map(t => ({...t, its: t.items.filter(i => inD(i.loc))})).filter(t => t.its.length);
+  if (!ts.length) return "";
+  const mx = Math.max(...ts.map(t => Math.max(t.now, t.prior)));
+  return `<section><h2>Rising this month <small>on agendas in more localities than usual</small></h2>
+    <p class="lede">Topics on agendas and minutes in more localities in the last 30 days (and agendas posted ahead) than in an average month of the three before, counted as a share of the ${RISING.reporting} localities reporting, so a slow holiday month doesn't hide a rise. Counts are statewide${dist ? "; localities listed are the district's" : ""}. <span class="cyc">Yearly cycle</span> = budget-season items that come round every year.</p>
+    <ol class="rise">` + ts.map(t => {
+      const names = t.its.map(i => i.loc), shown = names.slice(0, 8);
+      return `<li><div><h4>${esc(t.topic)}<span class="chip">${esc(t.cat)}</span>${t.cycle ? `<span class="chip cy">Yearly cycle</span>` : ""}</h4>
+        <div class="where">${shown.map(locBtn).join(", ")}${names.length > shown.length ? ` <span class="more">+${names.length - shown.length} more</span>` : ""}${t.ahead ? ` · <b>${t.ahead} coming up</b>` : ""}</div></div>
+        <div class="num"><b>${t.now}</b> localities this month <span class="up">▲ ${t.lift ? t.lift + "×" : "new"}</span>
+          <div class="pair"><small>this month</small><span class="pn" style="width:${100*t.now/mx}%"></span><small>avg before</small><span class="pp" style="width:${Math.max(2,100*t.prior/mx)}%"></span></div>
+          ${t.prior} a month before</div>
+        <details><summary>What each locality did</summary><ul>${t.its.map(i => iLine(i, true)).join("")}</ul></details></li>`;
+    }).join("") + `</ol></section>`;
+}
+const catArrow = c => { const d = (RISING.cats[c] || {}).dir; return d > 0 ? `<span class="arr u" title="in more localities this month than the prior three months">▲</span>` : d < 0 ? `<span class="arr d" title="in fewer localities this month than the prior three months">▼</span>` : ""; };
 function statewide(items) {
   const S = catStats(items), cats = Object.keys(S.any);
   const locs = new Set(items.map(i => i.loc)).size;
@@ -230,7 +266,7 @@ function statewide(items) {
   const rows = cats.map(c => {
     const ex = [], seen = new Set();
     for (const i of items.filter(i => i.cat === c && i.major).sort((a,b) => b.date.localeCompare(a.date))) { if (!seen.has(i.loc)) { seen.add(i.loc); ex.push(i); } if (ex.length === 2) break; }
-    return `<tr class="${c === "Other" || c === "Government operations" ? "muted" : ""}"><td class="cn">${esc(c)}</td><td class="bars"><div class="bar2"><span class="b1" style="width:${100*S.any[c].size/mx}%"></span><span class="b2" style="width:${100*S.n(c)/mx}%"></span></div><small>${S.n(c)} with a major item · ${S.any[c].size} any</small></td><td>${ex.map(i => `<div class="ex"><b>${esc(i.loc)}</b>: ${esc(i.label)}</div>`).join("")}</td></tr>`;
+    return `<tr class="${c === "Other" || c === "Government operations" ? "muted" : ""}"><td class="cn">${esc(c)}${catArrow(c)}</td><td class="bars"><div class="bar2"><span class="b1" style="width:${100*S.any[c].size/mx}%"></span><span class="b2" style="width:${100*S.n(c)/mx}%"></span></div><small>${S.n(c)} with a major item · ${S.any[c].size} any</small></td><td>${ex.map(i => `<div class="ex"><b>${esc(i.loc)}</b>: ${esc(i.label)}</div>`).join("")}</td></tr>`;
   }).join("");
   const spots = cats.filter(c => !BROAD.has(c) && S.n(c) >= 3).sort((a,b) => S.n(b) - S.n(a)).slice(0, 3);
   const groups = {};
@@ -240,7 +276,7 @@ function statewide(items) {
   for (const i of items.filter(i => i.major && !i.shared && (LOCALISH.has(i.cat) || S.n(i.cat) <= 5)).sort((a,b) => b.date.localeCompare(a.date)))
     if ((only[i.loc] ||= []).length < 2) only[i.loc].push(i);
   const where = dist ? document.getElementById("dist").selectedOptions[0].textContent : "Virginia";
-  return `<section><h2>Across ${esc(where)} <small>${items.length.toLocaleString()} issues in ${locs} localities</small></h2>
+  return risingSection(items) + `<section><h2>Across ${esc(where)} <small>${items.length.toLocaleString()} issues in ${locs} localities</small></h2>
     <p class="lede">Each agenda and minutes file is auto-tagged with up to five issues. Grey: localities with the issue on an agenda; black: localities with a major item (a public hearing, a large or contested project, or a new local policy). The newest two major items are shown. Meetings from the last ${META.issueDays} days and ahead.</p>
     <table class="cats">${rows}</table></section>`
     + spots.map(c => spotlight(c, items)).join("")

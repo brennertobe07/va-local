@@ -18,13 +18,14 @@ meeting-platform inventory.
 | `docs/PLAN.md` | Phases and status |
 | `docs/REFERENCE.md` | This file |
 | `sql/01_create_meet_tables.sql` | `meet.Meeting`, `meet.Document`, `meet.Appointment` (phase 5), `meet.Issue` (phase 6) (re-runnable) |
+| `sql/03_issue_topic.sql` | `meet.Issue.Topic` + index (Rising this month; re-runnable) |
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk, eSCRIBE and SitePDF listing pages; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` `--ocr`: scanned files (NoText) go to the model (`OCR_MODEL`) as a PDF document (first 20 pages, saved copy, no site request) for a plain transcription -> DocText, FetchStatus `OCR` (about $0.004 a file). |
-| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (model set in `MODEL`, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue` Reads OCR text too; `--appointments` max_tokens 16,000 (Fairfax's monthly board appointment lists run to ~100 rows). |
-| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; district lists from `meet.LocalityDistrict` (`load_districts`); no API calls |
-| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` (a failure in either continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
+| `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (model set in `MODEL`, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue`. `--topics`: a reusable topic per issue; `--topics --merge` folds duplicate names. Reads OCR text too; `--appointments` max_tokens 16,000 (Fairfax's monthly board appointment lists run to ~100 rows). |
+| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; Rising this month (`load_rising`, topics vs the prior three months); district lists from `meet.LocalityDistrict` (`load_districts`); no API calls |
+| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` -> analyze `--topics` (a failure in any continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
 | `sql/02_locality_district.sql` | `meet.LocalityDistrict` (registered voters per locality x CD x SD x HD, ~320 rows, from the registrar's fields in `Voter.dbo.RVL`) and `meet.usp_LocalityDistrict_Refresh` (rebuilds only when RVL is newer than the last build: once after each monthly RVL load, ~1 min; else instant; `@Force = 1`). Read by render.py's district filter and the Recruiter app. |
-| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` / `__DIST__` filled by render.py) |
+| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` / `__DIST__` / `__RISING__` filled by render.py) |
 | `assets/vadems_logo.jpg` | VA Dems logo in the masthead (same file as VA Pulse). The template follows VA Pulse's look: logo masthead, letter-spaced caps tagline/date/labels, ink double rule, white cards with colored left edges; links navy `#0b3253`, hover blue `#01a8df`, red for elections |
 | `index.html` | Rendered page at the repo root, served by GitHub Pages |
 | `CNAME` | `local.vadems.org` |
@@ -39,7 +40,7 @@ meeting-platform inventory.
 | `meet.Meeting` | one meeting | unique on (LocalityCode, Platform, SourceId). `BodyGroup` Governing / Electoral / Planning / School / Other from name rules in `collect.py`. `Cancelled` when the title says so. FirstSeen / LastSeen per run. |
 | `meet.Document` | one file of a meeting | DocType Agenda / Minutes / Packet / Other; unique on (MeetingId, DocType, Url). Text columns filled in phase 2, Summary / Flags / AnalyzedOn in phase 3; AppointmentsOn in phase 5. |
 | `meet.Appointment` | one board-seat action stated in a file | Board, Action (Vacancy / TermEnding / Pending / Appointed / Reappointed / Resigned), PersonName, District, TermEnd (as written), Detail; from `analyze.py --appointments`. |
-| `meet.Issue` | one local issue tagged in a file | Rank (1-5), Category (analyze.py `ISSUE_CATS`), Label (4-12 words, specific), Stage (Public hearing / Vote / Decided / Discussion / Presentation), Major; from `analyze.py --issues`; `Document.IssuesOn` marks a file done. Delete a document's Issue and Appointment rows before the document. |
+| `meet.Issue` | one local issue tagged in a file | Rank (1-5), Category (analyze.py `ISSUE_CATS`), Label (4-12 words, specific), Stage (Public hearing / Vote / Decided / Discussion / Presentation), Major, Topic (2-5 words, `--topics`); from `analyze.py --issues`; `Document.IssuesOn` marks a file done. Delete a document's Issue and Appointment rows before the document. |
 
 ## Sources (phase 1)
 
@@ -78,7 +79,7 @@ meeting-platform inventory.
   with no code change. Board of Supervisors only (Planning Commission not on that page).
   Southampton added 2026-12-13 (18): `bos_meeting_minutes_2026.php`, minutes only (about a month behind). Its agendas
   sit on per-meeting pages split into one PDF per item, which the reader doesn't join. The listing page is yearly: add
-  the 2027 page in va-boards sql/05 when the county posts it.
+  the 2027 page (added 2026-12-29; the 2026 page stays for December minutes); add 2028 in January 2028.
 - **NotFound re-survey (2026-12-12):** the first inventory crawl missed Agenda Center pages that homepages don't link
   (try `<Website>/AgendaCenter` on any CivicPlus site) and CivicClerk embeds (`clerkEmbedProps = {"tenant": ...}` in the
   page). Added: Craig, Northumberland, Shenandoah, Petersburg (City Council stopped posting there in March 2024; other
@@ -175,7 +176,19 @@ meeting-platform inventory.
   across localities, Only here (major, not shared, local categories or ones major in 5 or fewer localities), and a
   locality brief (dropdown or click): top categories with "also major in N other localities", local business, shared
   items, coming up, board seats open (names left out). Link: `local.vadems.org/#issues/<Locality Name>`.
-- Trends ("rising this month") are not shown until about two months of files are tagged.
+- **Topics + Rising this month (2026-12-29).** `analyze.py --topics` gives each `meet.Issue` row without one a 2-5 word
+  reusable `Topic` one level below its category ("Cannabis zoning ordinance", "Polling place relocation"; sql/03).
+  Labels go 120 per call per category with that category's topics in use, so names are reused; in the daily run after
+  `--issues`. Backfill 11,596 issues ~$0.34. A big run drifts (names invented late only appear on recent issues and look
+  new), so `--topics --merge` folds duplicate names: one call per category, largest first, against its own topics and
+  the top 400 overall (212 names / 811 issues on the first pass, $0.04). Run it after any big backfill, and now and then.
+- render.py `load_rising()`: block 0 = last 30 days + agendas ahead, blocks 1-3 = the three 30-day blocks before. Share =
+  localities with the topic / localities with any tagged issue in that block (so a slow month isn't a drop). Rising =
+  3+ localities now, 2 more than the prior monthly average, and 1.5x the prior average share; top 10 by gain in share.
+  `CYCLE` regex marks budget-season topics "Yearly cycle". Also ▲/▼ per category (share up 25% / down 20%) on the
+  Across table. Page: "Rising this month" at the top of the Issues view; counts statewide, the locality list narrowed
+  to the district when one is picked; locality names open the brief. First run: cannabis zoning 21 localities vs 7,
+  opioid settlement 16 vs 6.3, polling place relocation 6 vs 1.3.
 - Feeds the Recruiter's "Local issues" tab and report section (its DECISIONS #31): last 90 days and 60 ahead per
   locality, merged the same way, with a link back to the locality's brief here.
 

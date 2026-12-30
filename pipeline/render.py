@@ -7,7 +7,8 @@ locality is shown once) and the flags of all its files. Single-file HTML, data e
 Phase 6: the Issues view. meet.Issue rows for meetings in the last --issue-days days (default 90) and ahead, with
 near-identical items in one locality + category merged (joint agendas repeat items; the newest is kept), and each
 item's "shared" count: how many other localities have a similar label. Board seats open or opening per locality
-(meet.Appointment, board names and counts only) for the locality brief.
+(meet.Appointment, board names and counts only) for the locality brief. "Rising this month" (load_rising): topics
+(meet.Issue.Topic) in a larger share of reporting localities in the last 30 days than the prior three months' average.
 
     python pipeline\\render.py
     python pipeline\\render.py --out C:\\somewhere\\index.html
@@ -150,6 +151,76 @@ def load_issues(issue_days, days_ahead):
     return items
 
 
+RISE_TOP = 10          # topics shown
+RISE_MIN_NOW = 3       # localities this month a topic needs
+RISE_LIFT = 1.5        # this month's share of reporting localities vs the prior three months' average share
+CYCLE = re.compile(r"budget|capital improvement|audit|tax rate|compensation|meeting schedule|organizational|"
+                   r"holiday|legislative (agenda|priorities)|fiscal year", re.I)   # come round every year
+
+
+def load_rising(days_ahead):
+    """Topics (meet.Issue.Topic) raised in more localities in the last 30 days (and posted agendas ahead) than usual.
+    Block 0 = the last 30 days + ahead; blocks 1-3 = the three 30-day blocks before. A topic's share in a block =
+    localities with it / localities with any tagged issue in that block, so a slow month (holidays, fewer meetings)
+    doesn't read as a drop. Rising = at least RISE_MIN_NOW localities now, 2 more than the prior average, and RISE_LIFT
+    times the prior average share. Also an up/down mark per category on the same measure."""
+    q = f"""SELECT i.Topic, i.Category, i.LocalityCode, s.LocalityName, i.Label, i.Stage, i.Major, m.MeetingDate,
+                   d.DocType, d.Url
+            FROM meet.Issue i
+            JOIN meet.Document d ON d.DocumentId = i.DocumentId
+            JOIN meet.Meeting m ON m.MeetingId = d.MeetingId
+            JOIN boards.SourceInventory s ON s.LocalityCode = i.LocalityCode
+            WHERE i.Topic IS NOT NULL
+              AND m.MeetingDate > DATEADD(day, -120, CAST(GETDATE() AS date))
+              AND m.MeetingDate <= DATEADD(day, {int(days_ahead)}, CAST(GETDATE() AS date))
+            ORDER BY m.MeetingDate DESC, CASE d.DocType WHEN 'Minutes' THEN 0 ELSE 1 END, i.Rank"""
+    with collect.cn() as c:
+        rows = c.cursor().execute(q).fetchall()
+    today = date.today()
+    blk = lambda d: 0 if (today - d).days < 30 else min(3, ((today - d).days - 30) // 30 + 1)
+    den = defaultdict(set)                                   # block -> localities reporting
+    topic = defaultdict(lambda: defaultdict(set))            # topic -> block -> localities
+    cat = defaultdict(lambda: defaultdict(set))              # category -> block -> localities
+    tcat = defaultdict(lambda: defaultdict(int))             # topic -> category -> issues (its main category)
+    ex = defaultdict(dict)                                   # topic -> locality -> newest item this month
+    for r in rows:
+        d = r.MeetingDate if isinstance(r.MeetingDate, date) else date.fromisoformat(str(r.MeetingDate)[:10])
+        b, loc = blk(d), place(r.LocalityCode, r.LocalityName)
+        den[b].add(loc)
+        topic[r.Topic][b].add(loc)
+        cat[r.Category][b].add(loc)
+        tcat[r.Topic][r.Category] += 1
+        if b == 0 and loc not in ex[r.Topic]:
+            ex[r.Topic][loc] = {"loc": loc, "label": r.Label, "stage": r.Stage, "major": bool(r.Major),
+                                "date": str(d), "dt": r.DocType, "u": r.Url}
+    share = lambda m, b: len(m[b]) / max(1, len(den[b]))
+
+    def measure(m):
+        now, prior = share(m, 0), sum(share(m, b) for b in (1, 2, 3)) / 3
+        return now, prior, sum(len(m[b]) for b in (1, 2, 3)) / 3
+
+    out = []
+    for t, m in topic.items():
+        now, prior, prior_k = measure(m)
+        k = len(m[0])
+        if k >= RISE_MIN_NOW and k >= prior_k + 2 and (prior == 0 or now / prior >= RISE_LIFT):
+            locs = sorted(ex[t].values(), key=lambda i: (i["date"] <= str(today), not i["major"], i["loc"]))
+            out.append({"topic": t, "cat": max(tcat[t], key=tcat[t].get), "now": k, "prior": round(prior_k, 1),
+                        "lift": round(now / prior, 1) if prior else None, "gain": now - prior,
+                        "cycle": bool(CYCLE.search(t)), "ahead": sum(i["date"] > str(today) for i in locs),
+                        "items": locs})
+    out.sort(key=lambda x: -x["gain"])
+    cats = {}
+    for c_, m in cat.items():
+        now, prior, _ = measure(m)
+        cats[c_] = {"now": round(now, 3), "prior": round(prior, 3),
+                    "dir": 1 if prior and now / prior >= 1.25 else -1 if prior and now / prior <= 0.8 else 0}
+    for x in out:
+        del x["gain"]
+    return {"topics": out[:RISE_TOP], "cats": cats, "reporting": len(den[0]),
+            "reportingPrior": round(sum(len(den[b]) for b in (1, 2, 3)) / 3)}
+
+
 DIST_MIN = 100   # voters a locality needs in a district to count as in it (drops address slivers)
 
 
@@ -216,16 +287,17 @@ def main():
     data = json.dumps(items, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     issues = load_issues(a.issue_days, a.days_ahead)
     meta["issueDays"] = a.issue_days
+    rising = load_rising(a.days_ahead)
     js = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     html = (html.replace("__ROWS__", data).replace("__META__", json.dumps(meta))
                 .replace("__ISSUES__", js(issues)).replace("__OPEN__", js(load_openings()))
-                .replace("__DIST__", js(load_districts())))
+                .replace("__DIST__", js(load_districts())).replace("__RISING__", js(rising)))
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with open(a.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
     with_sum = sum(1 for m in items if m["sum"])
-    print(f"{len(items)} meetings ({with_sum} with summaries) from {n_loc} localities, {len(issues)} issues "
-          f"-> {a.out} ({len(html):,} bytes)")
+    print(f"{len(items)} meetings ({with_sum} with summaries) from {n_loc} localities, {len(issues)} issues, "
+          f"{len(rising['topics'])} rising topics -> {a.out} ({len(html):,} bytes)")
 
 
 if __name__ == "__main__":
