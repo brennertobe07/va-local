@@ -17,4 +17,5 @@ Defaults: store every body; the page leads with governing body, electoral board,
 Mockup: private artifact (link kept off the public repo).
 
 District filter (2026-12-14, Brenner's request): CD / SD / HD dropdown on the page from the voter file's registrar district fields; filters Meetings, Elections rail and Issues. See REFERENCE "Page".
+Faster page (2026-12-29): Issues data split into `issues.json` (lazy, packed); index.html 1.73 MB -> 482 KB. See REFERENCE "Page".
 District lists stored (2026-12-14): `meet.LocalityDistrict` + refresh procedure (sql/02), shared with the Recruiter app; render 35 s -> 4 s.

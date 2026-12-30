@@ -1,7 +1,7 @@
 @echo off
-REM VA Local daily run: collect -> fetch_docs -> ocr -> analyze -> appointments -> issues -> topics -> render -> push index.html to GitHub Pages.
+REM VA Local daily run: collect -> fetch_docs -> ocr -> analyze -> appointments -> issues -> topics -> render -> push index.html + issues.json to GitHub Pages.
 REM Scheduled task "VA Local Daily" (6:45 AM). Log: logs\run_YYYY-MM-DD.log (gitignored).
-REM Publishes only if collect and render succeed and index.html changed.
+REM Publishes only if collect and render succeed and the page changed. render writes issues.json (Issues view data) beside index.html.
 setlocal
 cd /d C:\repos\intel\va-local
 set PYTHONIOENCODING=utf-8
@@ -45,9 +45,10 @@ echo --- render >> %LOG%
 if errorlevel 1 (echo render stopped - not publishing >> %LOG% & exit /b 1)
 
 echo --- publish >> %LOG%
-git diff --quiet -- index.html
+git add issues.json >> %LOG% 2>&1
+git diff --quiet HEAD -- index.html issues.json
 if not errorlevel 1 (echo index.html unchanged - nothing to push >> %LOG% & goto done)
-git add index.html >> %LOG% 2>&1
+git add index.html issues.json >> %LOG% 2>&1
 git commit -m "Daily update %TODAY%" >> %LOG% 2>&1
 git push origin main >> %LOG% 2>&1
 if errorlevel 1 (echo push FAILED >> %LOG% & exit /b 1)

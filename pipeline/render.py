@@ -2,7 +2,9 @@
 
 Meetings from --days-back days ago (default 30) to --days-ahead days ahead (default 60). One entry per meeting with
 its file links, the summary (minutes preferred over agenda; an agenda whose text repeats another one in the same
-locality is shown once) and the flags of all its files. Single-file HTML, data embedded as JSON; no API calls.
+locality is shown once) and the flags of all its files. Meetings data embedded as JSON; the Issues view's
+data (issues, board openings, Rising this month) goes in issues.json beside the page, loaded when that view opens
+(2026-12-29: the page was 1.7 MB, 70% of it issues). No API calls.
 
 Phase 6: the Issues view. meet.Issue rows for meetings in the last --issue-days days (default 90) and ahead, with
 near-identical items in one locality + category merged (joint agendas repeat items; the newest is kept), and each
@@ -221,6 +223,34 @@ def load_rising(days_ahead):
             "reportingPrior": round(sum(len(den[b]) for b in (1, 2, 3)) / 3)}
 
 
+ISSUE_FIELDS = ["loc", "cat", "label", "stage", "major", "date", "body", "dt", "u", "shared", "grp"]
+ISSUE_TABLES = ["loc", "cat", "stage", "body", "dt", "u"]   # repeated strings: stored once, rows hold an index
+
+
+def pack_issues(items):
+    """Issues as {"f": field names, "t": {field: [distinct values]}, "r": [[...], ...]}: repeated strings (locality,
+    category, body, document URL...) stored once. The page unpacks it into the same objects (template unpack())."""
+    tables = {f: [] for f in ISSUE_TABLES}
+    idx = {f: {} for f in ISSUE_TABLES}
+    rows = []
+    for it in items:
+        row = []
+        for f in ISSUE_FIELDS:
+            v = it.get(f)
+            if f in idx:
+                if v not in idx[f]:
+                    idx[f][v] = len(tables[f])
+                    tables[f].append(v)
+                v = idx[f][v]
+            elif f == "major":
+                v = 1 if v else 0
+            row.append(v)
+        while row and row[-1] is None:                       # grp is set only on shared groups
+            row.pop()
+        rows.append(row)
+    return {"f": ISSUE_FIELDS, "t": tables, "r": rows}
+
+
 DIST_MIN = 100   # voters a locality needs in a district to count as in it (drops address slivers)
 
 
@@ -289,15 +319,23 @@ def main():
     meta["issueDays"] = a.issue_days
     rising = load_rising(a.days_ahead)
     js = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    html = (html.replace("__ROWS__", data).replace("__META__", json.dumps(meta))
-                .replace("__ISSUES__", js(issues)).replace("__OPEN__", js(load_openings()))
-                .replace("__DIST__", js(load_districts())).replace("__RISING__", js(rising)))
-    os.makedirs(os.path.dirname(a.out), exist_ok=True)
+    # The Issues view's data goes in issues.json next to the page, fetched when that view opens (or once the page is
+    # idle), so the Meetings view doesn't wait for it. META carries what the page needs before then.
+    meta["issueLocs"] = sorted({i["loc"] for i in issues})
+    meta["issuesV"] = datetime.now().strftime("%Y%m%d%H%M")    # cache-buster for issues.json
+    side = {"issues": pack_issues(issues), "open": load_openings(), "rising": rising}
+    side_path = os.path.join(os.path.dirname(os.path.abspath(a.out)), "issues.json")
+    html = (html.replace("__ROWS__", data).replace("__META__", json.dumps(meta, ensure_ascii=False))
+                .replace("__DIST__", js(load_districts())))
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    with open(side_path, "w", encoding="utf-8", newline="\n") as f:   # first, so a page never points at a missing file
+        f.write(js(side))
     with open(a.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
     with_sum = sum(1 for m in items if m["sum"])
     print(f"{len(items)} meetings ({with_sum} with summaries) from {n_loc} localities, {len(issues)} issues, "
-          f"{len(rising['topics'])} rising topics -> {a.out} ({len(html):,} bytes)")
+          f"{len(rising['topics'])} rising topics -> {a.out} ({len(html):,} bytes) + issues.json "
+          f"({os.path.getsize(side_path):,} bytes)")
 
 
 if __name__ == "__main__":

@@ -142,9 +142,15 @@ a.isrc{font:12px "Helvetica Neue",Helvetica,Arial,sans-serif;margin-left:4px;whi
 {
 const ROWS = __ROWS__;
 const META = __META__;
-const ISSUES = __ISSUES__;
-const OPEN = __OPEN__;
-const RISING = __RISING__;   // topics raised in more localities this month than usual (render.py load_rising)
+// Issues view data (issues, board openings, Rising this month) is in issues.json, fetched when that view opens or
+// once the page is idle (render.py writes it beside index.html). Issues arrive packed (render.py pack_issues).
+let ISSUES = null, OPEN = {}, RISING = {topics: [], cats: {}, reporting: 0}, issuesP = null;
+const unpack = p => p.r.map(r => Object.fromEntries(p.f.map((f, k) => {
+  const v = r[k]; return [f, p.t[f] ? p.t[f][v] : f === "major" ? !!v : v];
+}).filter(([, v]) => v !== undefined)));
+const loadIssues = () => issuesP ||= fetch("issues.json?v=" + META.issuesV).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(d => { ISSUES = unpack(d.issues); OPEN = d.open; RISING = d.rising; })
+  .catch(e => { issuesP = null; throw e; });
 const DIST = __DIST__;   // "HD 84": [[locality, part], ...] from the registrar's district fields
 const FLAGS = [["","All"],["elections","Elections"],["budget","Budget"],["landuse","Land use"],["schools","Schools"],["appointments","Appointments"]];
 const FLAGNAME = Object.fromEntries(FLAGS);
@@ -310,6 +316,13 @@ function brief(l, all) {
     + `<p class="pick"><button data-loc="">Back to ${dist ? esc(document.getElementById("dist").selectedOptions[0].textContent) : "all of Virginia"}</button></p>`;
 }
 function drawIssues() {
+  const iv = document.getElementById("iview");
+  if (!ISSUES) {
+    iv.innerHTML = `<div class="empty">Loading issues…</div>`;
+    loadIssues().then(() => { if (mode === "issues") draw(); })
+      .catch(() => { iv.innerHTML = `<div class="empty">The issues didn't load. Check the connection and pick Issues again.</div>`; });
+    return;
+  }
   const items = ISSUES.filter(i => (!q || iTxt(i).includes(q)) && (!inDist || inDist.has(i.loc)));
   document.getElementById("iview").innerHTML = loc ? brief(loc, ISSUES) : (items.length ? statewide(items) : `<div class="empty">No issues match.</div>`);
 }
@@ -332,11 +345,11 @@ document.getElementById("iview").addEventListener("click", e => {
   lEl.value = loc; draw(); window.scrollTo({top: document.getElementById("iview").offsetTop - 10});
 });
 // every brief's locality is selectable, even with no meetings in the window
-for (const l of [...new Set(ISSUES.map(i => i.loc))]) if (![...lEl.options].some(o => o.value === l)) lEl.add(new Option(l, l));
+for (const l of META.issueLocs) if (![...lEl.options].some(o => o.value === l)) lEl.add(new Option(l, l));
 [...lEl.options].slice(1).sort((x, y) => x.value.localeCompare(y.value)).forEach(o => lEl.add(o));
 // district filter: Congress, State Senate, House of Delegates; only districts with a locality on the page
 {
-  const onPage = new Set([...ROWS.map(r => r.loc), ...ISSUES.map(i => i.loc)]);
+  const onPage = new Set([...ROWS.map(r => r.loc), ...META.issueLocs]);
   const dEl = document.getElementById("dist");
   for (const [k, name] of [["CD","Congressional District"],["SD","Senate District"],["HD","House District"]]) {
     const g = document.createElement("optgroup"); g.label = name + "s";
@@ -371,6 +384,8 @@ function fromHash() {
 }
 window.addEventListener("hashchange", fromHash);
 if (!fromHash()) draw();
+// fetch the Issues data in the background once the Meetings view is up, so switching is instant
+(window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => loadIssues().catch(() => {}));
 }
 </script>
 </body>

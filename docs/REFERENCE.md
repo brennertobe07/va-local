@@ -22,10 +22,10 @@ meeting-platform inventory.
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk, eSCRIBE and SitePDF listing pages; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` `--ocr`: scanned files (NoText) go to the model (`OCR_MODEL`) as a PDF document (first 20 pages, saved copy, no site request) for a plain transcription -> DocText, FetchStatus `OCR` (about $0.004 a file). |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (model set in `MODEL`, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue`. `--topics`: a reusable topic per issue; `--topics --merge` folds duplicate names. Reads OCR text too; `--appointments` max_tokens 16,000 (Fairfax's monthly board appointment lists run to ~100 rows). |
-| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; Rising this month (`load_rising`, topics vs the prior three months); district lists from `meet.LocalityDistrict` (`load_districts`); no API calls |
-| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` -> analyze `--topics` (a failure in any continues) -> render (`--min-meetings 200`) -> commit + push `index.html` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
+| `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; Rising this month (`load_rising`, topics vs the prior three months); district lists from `meet.LocalityDistrict` (`load_districts`); no API calls. Writes `issues.json` beside the page (issues packed by `pack_issues`, board openings, Rising) and then `index.html` (meetings, META incl. `issueLocs` + `issuesV`, districts) |
+| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` -> analyze `--topics` (a failure in any continues) -> render (`--min-meetings 200`) -> commit + push `index.html` + `issues.json` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
 | `sql/02_locality_district.sql` | `meet.LocalityDistrict` (registered voters per locality x CD x SD x HD, ~320 rows, from the registrar's fields in `Voter.dbo.RVL`) and `meet.usp_LocalityDistrict_Refresh` (rebuilds only when RVL is newer than the last build: once after each monthly RVL load, ~1 min; else instant; `@Force = 1`). Read by render.py's district filter and the Recruiter app. |
-| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__ISSUES__` / `__OPEN__` / `__DIST__` / `__RISING__` filled by render.py) |
+| `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__DIST__` filled by render.py; the Issues view fetches `issues.json`) |
 | `assets/vadems_logo.jpg` | VA Dems logo in the masthead (same file as VA Pulse). The template follows VA Pulse's look: logo masthead, letter-spaced caps tagline/date/labels, ink double rule, white cards with colored left edges; links navy `#0b3253`, hover blue `#01a8df`, red for elections |
 | `index.html` | Rendered page at the repo root, served by GitHub Pages |
 | `CNAME` | `local.vadems.org` |
@@ -193,6 +193,15 @@ meeting-platform inventory.
   locality, merged the same way, with a link back to the locality's brief here.
 
 ## Page (phase 4)
+
+- **Page weight (2026-12-29).** The Issues view's data (issues, board openings, Rising) is in `issues.json`, fetched
+  when the Issues view opens or once the page is idle (`requestIdleCallback`), with `?v=META.issuesV` so Cloudflare
+  never serves a stale copy. Issues are packed (field list + tables of repeated strings + rows) and unpacked in the
+  page into the same objects; `meet` MeetingId dropped (unused). index.html 1.73 MB -> 482 KB (268 KB -> 92 KB
+  compressed); issues.json 559 KB (140 KB compressed). Headless Edge, 375 px: parse + script 300 -> 260 ms; Issues draw
+  105 -> 22 ms once fetched. Most of the remaining time is drawing the meetings list. A missing issues.json shows "The
+  issues didn't load" in the Issues view; Meetings still works. Opening index.html as a file (file://) can't fetch
+  issues.json: serve the folder (`python -m http.server`) to test the Issues view; the Toolkit shot does this.
 
 - Meetings | Issues switch (Issues: see phase 6). Meetings views: Coming up (today on, ascending) / Past 30 days. Filters: topic flag, body group (default Governing +
   Electoral + Planning + School; Other hidden), district, locality, text search.
