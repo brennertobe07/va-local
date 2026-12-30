@@ -19,11 +19,14 @@ meeting-platform inventory.
 | `docs/REFERENCE.md` | This file |
 | `sql/01_create_meet_tables.sql` | `meet.Meeting`, `meet.Document`, `meet.Appointment` (phase 5), `meet.Issue` (phase 6) (re-runnable) |
 | `sql/03_issue_topic.sql` | `meet.Issue.Topic` + index (Rising this month; re-runnable) |
+| `sql/04_news.sql` | `meet.NewsItem`, `meet.NewsLocality` (local news; re-runnable) |
+| `pipeline/news.py` | Local news: fetch the outlets' RSS feeds into `meet.NewsItem` (default); `--tag` tags new stories (localities, LocalGov, category, topic) with Haiku |
+| `pipeline/news_sources.json` | News outlets: id, name, region (tagger hint), feed, group (`blox` = one vendor platform, fetched one at a time), active |
 | `pipeline/collect.py` | Phase 1: meetings + document links from Agenda Center, CivicClerk, eSCRIBE and SitePDF listing pages; dry run by default, `--commit` writes |
 | `pipeline/fetch_docs.py` | Phase 2: download Agenda / Minutes files (never packets) for meetings from 30 days back, extract text (pypdf; HTML agendas via BeautifulSoup) into `meet.Document`; `--retry-notpdf`, `--offline`, `--limit` `--ocr`: scanned files (NoText) go to the model (`OCR_MODEL`) as a PDF document (first 20 pages, saved copy, no site request) for a plain transcription -> DocText, FetchStatus `OCR` (about $0.004 a file). |
 | `pipeline/analyze.py` | Phase 3: summary + flags per fetched file not yet analyzed (model set in `MODEL`, first 12,000 chars, JSON output); `--dry-run` writes nothing, `--redo`, `--limit`; cost per run to `logs/usage.log`. `--appointments` (phase 5): board-seat actions from flagged files into `meet.Appointment`. `--issues` (phase 6): up to 5 local issues per analyzed file into `meet.Issue`. `--topics`: a reusable topic per issue; `--topics --merge` folds duplicate names. Reads OCR text too; `--appointments` max_tokens 16,000 (Fairfax's monthly board appointment lists run to ~100 rows). |
 | `pipeline/render.py` | Phase 4: `index.html` from `meet` (meetings 30 days back to 60 ahead, one entry per meeting, minutes summary preferred, repeated agenda text shown once); phase 6: issues (`--issue-days`, default 90) merged and grouped, plus board seats open per locality; Rising this month (`load_rising`, topics vs the prior three months); district lists from `meet.LocalityDistrict` (`load_districts`); no API calls. Writes `issues.json` beside the page (issues packed by `pack_issues`, board openings, Rising) and then `index.html` (meetings, META incl. `issueLocs` + `issuesV`, districts) |
-| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` -> analyze `--topics` (a failure in any continues) -> render (`--min-meetings 200`) -> commit + push `index.html` + `issues.json` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
+| `run_daily.bat` | Daily run: collect (14 back / 60 ahead, `--commit`) -> fetch_docs -> fetch_docs `--ocr` -> analyze -> analyze `--appointments` -> analyze `--issues` -> analyze `--topics` -> news fetch + `--tag` (a failure in any continues) -> render (`--min-meetings 200`) -> commit + push `index.html` + `issues.json` if changed. Stops without publishing if collect or render fails. Log `logs\run_YYYY-MM-DD.log` |
 | `sql/02_locality_district.sql` | `meet.LocalityDistrict` (registered voters per locality x CD x SD x HD, ~320 rows, from the registrar's fields in `Voter.dbo.RVL`) and `meet.usp_LocalityDistrict_Refresh` (rebuilds only when RVL is newer than the last build: once after each monthly RVL load, ~1 min; else instant; `@Force = 1`). Read by render.py's district filter and the Recruiter app. |
 | `templates/index.html` | Page template (single file; `__ROWS__` / `__META__` / `__DIST__` filled by render.py; the Issues view fetches `issues.json`) |
 | `assets/vadems_logo.jpg` | VA Dems logo in the masthead (same file as VA Pulse). The template follows VA Pulse's look: logo masthead, letter-spaced caps tagline/date/labels, ink double rule, white cards with colored left edges; links navy `#0b3253`, hover blue `#01a8df`, red for elections |
@@ -40,6 +43,7 @@ meeting-platform inventory.
 | `meet.Meeting` | one meeting | unique on (LocalityCode, Platform, SourceId). `BodyGroup` Governing / Electoral / Planning / School / Other from name rules in `collect.py`. `Cancelled` when the title says so. FirstSeen / LastSeen per run. |
 | `meet.Document` | one file of a meeting | DocType Agenda / Minutes / Packet / Other; unique on (MeetingId, DocType, Url). Text columns filled in phase 2, Summary / Flags / AnalyzedOn in phase 3; AppointmentsOn in phase 5. |
 | `meet.Appointment` | one board-seat action stated in a file | Board, Action (Vacancy / TermEnding / Pending / Appointed / Reappointed / Resigned), PersonName, District, TermEnd (as written), Detail; from `analyze.py --appointments`. |
+| `meet.NewsItem` | one news story (by URL) | Outlet, Title, Summary (the feed's own, trimmed), PublishedOn (UTC), FetchedOn, TaggedOn, LocalGov, Category, Topic. Headline + summary + link only, never article text. `meet.NewsLocality` (NewsId, LocalityCode): the localities a story is about. |
 | `meet.Issue` | one local issue tagged in a file | Rank (1-5), Category (analyze.py `ISSUE_CATS`), Label (4-12 words, specific), Stage (Public hearing / Vote / Decided / Discussion / Presentation), Major, Topic (2-5 words, `--topics`); from `analyze.py --issues`; `Document.IssuesOn` marks a file done. Delete a document's Issue and Appointment rows before the document. |
 
 ## Sources (phase 1)
@@ -204,6 +208,26 @@ meeting-platform inventory.
 - Feeds the Recruiter's "Local issues" tab and report section (its DECISIONS #31): last 90 days and 60 ahead per
   locality, merged the same way, with a link back to the locality's brief here.
 
+## Local news (phase 7, step 1 2026-12-29)
+
+- `news.py` reads every active outlet in `news_sources.json` once per run: robots.txt, 10 s per host, UA
+  `va-local-news/0.1`. The `blox` group (15 papers on TownNews BLOX: Roanoke Times, Daily Progress, News & Advance,
+  RTD, Free Lance-Star...) rate-limits us as a group: fetched one at a time 30 s apart, the first 429 skips the rest of
+  the group for that run, and the starting paper rotates each run. BLOX feed = `/search/?f=rss&t=article&c=news/local*`
+  (the local section; the default feed is mostly wire copy).
+- Feed probe 2026-12-29 (scratch): 23 non-BLOX feeds read (Cardinal, Augusta Free Press, FFXnow/ARLnow/ALXnow,
+  Alexandria Times, Charlottesville Tomorrow, CvilleRightNow, Richmond BizSense, WYDaily, Roanoke Rambler, Shore Daily
+  News, Rappahannock Record, TV: WAVY, WRIC, WFXR, WJHL, WHSV, WDBJ7, NBC29, NBC12, WSLS). No usable feed: Virginian-
+  Pilot, Daily Press / Virginia Gazette (Tribune, empty or 403), InsideNoVa (403), Fauquier Now and Rappahannock News
+  (403), Eastern Shore Post (403), WHRO, WSET, Staunton News Leader (402); Henrico Citizen, Mecklenburg Sun, Smyth
+  County News, Chesterfield Observer, Gazette-Virginian didn't connect. Loudoun Now's /feed/ 404s (inactive).
+- `--tag`: stories published in the last 14 days, 40 per call, with the locality list (names as render.place gives
+  them), the categories and the top 400 Issue topics. First runs: 480 stories from 25 outlets, 70 local government,
+  ~$0.03. Gray TV stations share wire stories (same title, different URLs): fold by title when showing them.
+- Schedule: the 6:45 run fetches + tags before render; a 3:00 PM trigger on the same task fetches only (feeds hold the
+  last 10-50 items; TV posts ~20 a day). Not on the page yet: step 2 = meeting links (candidate agenda items, same
+  locality + category within 45 days, a Haiku check picks one or none) + News tab; step 3 = "In the news" in briefs.
+
 ## Page (phase 4)
 
 - **Page weight (2026-12-29).** The Issues view's data (issues, board openings, Rising) is in `issues.json`, fetched
@@ -234,9 +258,10 @@ meeting-platform inventory.
 
 ## Daily run
 
-- Task Scheduler **"VA Local Daily"**, 6:45 AM (after VA Pulse 6:00, 2028 Watch 6:30), runs
+- Task Scheduler **"VA Local Daily"**, 6:45 AM (after VA Pulse 6:00, 2028 Watch 6:30) and 3:00 PM (news fetch only:
+  `run_daily.bat` takes any start after noon, or the argument `news`, as news-only), runs
   `C:\repos\intel\va-local\run_daily.bat` as brenner_tobe, only while logged on (like Poll Tracker). 1 h limit;
-  runs late if the VM was off at 6:45.
+  runs late if the VM was off at 6:45. Triggers have no UTC offset (fixed 2026-12-29), so they stay on clock time across DST.
 - A run takes ~1.5 min when there is nothing new; analyze costs a few cents on days with new files
   (`logs\usage.log`).
 - Each run commits `index.html` ("Daily update YYYY-MM-DD") and pushes to `main`; only `index.html` is committed by

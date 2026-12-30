@@ -1,0 +1,310 @@
+{
+ "_comment": "VA Local news outlets (pipeline/news.py). Built 2026-12-29 from a feed probe: each feed returned items and robots.txt allows it. group 'blox' = sites on one vendor platform (TownNews BLOX) that rate-limit as a group: fetched one at a time, 30 s apart. region is a hint for the tagger (which part of Virginia the outlet covers). Set active false to retire a feed.",
+ "outlets": [
+  {
+   "id": "cardinal",
+   "name": "Cardinal News",
+   "region": "swva_southside",
+   "feed": "https://cardinalnews.org/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "afp",
+   "name": "Augusta Free Press",
+   "region": "shenandoah",
+   "feed": "https://augustafreepress.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "ffx_now",
+   "name": "FFXnow",
+   "region": "nova",
+   "feed": "https://www.ffxnow.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "arl_now",
+   "name": "ARLnow",
+   "region": "nova",
+   "feed": "https://www.arlnow.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "alx_now",
+   "name": "ALXnow",
+   "region": "nova",
+   "feed": "https://www.alxnow.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "alx_times",
+   "name": "Alexandria Times",
+   "region": "nova",
+   "feed": "https://alextimes.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "cville_tomorrow",
+   "name": "Charlottesville Tomorrow",
+   "region": "cville",
+   "feed": "https://www.cvilletomorrow.org/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "cville_right_now",
+   "name": "CvilleRightNow",
+   "region": "cville",
+   "feed": "https://www.cvillerightnow.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "rva_bizsense",
+   "name": "Richmond BizSense",
+   "region": "rva",
+   "feed": "https://richmondbizsense.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wydaily",
+   "name": "WYDaily",
+   "region": "hampton_roads",
+   "feed": "https://wydaily.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wavy",
+   "name": "WAVY",
+   "region": "hampton_roads",
+   "feed": "https://www.wavy.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wric",
+   "name": "WRIC 8News",
+   "region": "rva",
+   "feed": "https://www.wric.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wfxr",
+   "name": "WFXR",
+   "region": "roanoke",
+   "feed": "https://www.wfxrtv.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wjhl",
+   "name": "WJHL",
+   "region": "swva",
+   "feed": "https://www.wjhl.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "whsv",
+   "name": "WHSV",
+   "region": "shenandoah",
+   "feed": "https://www.whsv.com/arc/outboundfeeds/rss/?outputType=xml",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wdbj",
+   "name": "WDBJ7",
+   "region": "roanoke",
+   "feed": "https://www.wdbj7.com/arc/outboundfeeds/rss/?outputType=xml",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wvir",
+   "name": "NBC29",
+   "region": "cville",
+   "feed": "https://www.nbc29.com/arc/outboundfeeds/rss/?outputType=xml",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wwbt",
+   "name": "NBC12",
+   "region": "rva",
+   "feed": "https://www.nbc12.com/arc/outboundfeeds/rss/?outputType=xml",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "wsls",
+   "name": "WSLS 10",
+   "region": "roanoke",
+   "feed": "https://www.wsls.com/arc/outboundfeeds/rss/?outputType=xml",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "shore_daily",
+   "name": "Shore Daily News",
+   "region": "eastern_shore",
+   "feed": "https://shoredailynews.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "rapp_record",
+   "name": "Rappahannock Record",
+   "region": "northern_neck",
+   "feed": "https://www.rrecord.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "roanoke_rambler",
+   "name": "Roanoke Rambler",
+   "region": "roanoke",
+   "feed": "https://roanokerambler.com/feed/",
+   "group": "",
+   "active": true
+  },
+  {
+   "id": "roanoke_times",
+   "name": "Roanoke Times",
+   "region": "roanoke",
+   "feed": "https://roanoke.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "daily_progress",
+   "name": "Daily Progress",
+   "region": "cville",
+   "feed": "https://dailyprogress.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "news_advance",
+   "name": "News & Advance",
+   "region": "lynchburg",
+   "feed": "https://newsadvance.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "rtd",
+   "name": "Richmond Times-Dispatch",
+   "region": "rva",
+   "feed": "https://richmond.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "freelance_star",
+   "name": "Free Lance-Star",
+   "region": "fredericksburg",
+   "feed": "https://fredericksburg.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "star_exponent",
+   "name": "Culpeper Star-Exponent",
+   "region": "piedmont",
+   "feed": "https://starexponent.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "register_bee",
+   "name": "Danville Register & Bee",
+   "region": "southside",
+   "feed": "https://godanriver.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "martinsville",
+   "name": "Martinsville Bulletin",
+   "region": "southside",
+   "feed": "https://martinsvillebulletin.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "bristol_hc",
+   "name": "Bristol Herald Courier",
+   "region": "swva",
+   "feed": "https://heraldcourier.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "nv_daily",
+   "name": "Northern Virginia Daily",
+   "region": "shenandoah",
+   "feed": "https://nvdaily.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "winchester_star",
+   "name": "Winchester Star",
+   "region": "shenandoah",
+   "feed": "https://winchesterstar.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "dnr",
+   "name": "Daily News-Record",
+   "region": "shenandoah",
+   "feed": "https://dnronline.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "pw_times",
+   "name": "Prince William Times",
+   "region": "nova",
+   "feed": "https://princewilliamtimes.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "fauquier_times",
+   "name": "Fauquier Times",
+   "region": "piedmont",
+   "feed": "https://fauquier.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "swva_today",
+   "name": "SWVA Today",
+   "region": "swva",
+   "feed": "https://www.swvatoday.com/search/?f=rss&t=article&c=news/local*&l=50&s=start_time&sd=desc",
+   "group": "blox",
+   "active": true
+  },
+  {
+   "id": "loudoun_now",
+   "name": "Loudoun Now",
+   "region": "nova",
+   "feed": "https://loudounnow.com/feed/",
+   "group": "",
+   "active": false,
+   "note": "feed URL 404 on 2026-12-29 (429 during the probe); find its current feed before turning on"
+  }
+ ]
+}

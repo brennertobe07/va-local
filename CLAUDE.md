@@ -18,6 +18,7 @@ non-trivial work.
 - local.vadems.org is behind Cloudflare Access with the standard staff policy (Brenner 2026-12-15; public 2026-12-10 to 12-15). **The repo is public**
   (github.com/brennertobe07/va-local, Pages from `main`): never commit data/, logs/ or anything sensitive. Meeting
   records are public; keep it to what the bodies posted.
-- Daily task "VA Local Daily" 6:45 AM runs `run_daily.bat` and pushes `index.html`; it commits nothing else.
+- Daily task "VA Local Daily" 6:45 AM runs `run_daily.bat` and pushes `index.html` + `issues.json`; it commits nothing
+  else. Its 3 PM trigger only fetches news feeds (`news.py`). News: headline, feed summary and link only.
 - Single-file HTML, no build step. Ask before adding a script or dependency.
 - Step by step: each phase in `docs/PLAN.md` stops for Brenner's review.
